@@ -90,11 +90,29 @@ jobs:
           echo "Using simulator $udid"
           xcrun simctl boot "$udid"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Start the simulator log
+        # The app's log (test progress lines, keychain errors) shows where a
+        # run stops if the test step hangs.
+        run: |
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log stream --level debug \
+            --style compact --predicate 'process == "Runner"' > "$RUNNER_TEMP/simulator.log" 2>&1 &
       - name: Integration tests
         working-directory: crossvault/example
+        timeout-minutes: 25
         run: |
           flutter pub get
-          flutter test integration_test -d "${{ steps.sim.outputs.udid }}"
+          flutter test integration_test -d "${{ steps.sim.outputs.udid }}" --reporter expanded
+      - name: Simulator log
+        if: failure() || cancelled()
+        run: |
+          grep -E 'crossvault-it|flutter:|Security|SecItem|keychain' "$RUNNER_TEMP/simulator.log" | tail -n 300 || true
+      - name: Upload the simulator log
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-log
+          path: ${{ runner.temp }}/simulator.log
+          if-no-files-found: ignore
 
   integration-macos:
     name: integration (macOS)

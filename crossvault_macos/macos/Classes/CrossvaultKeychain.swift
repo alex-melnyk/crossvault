@@ -427,10 +427,13 @@ struct KeychainStore {
   }
 
   private func deleteItems(_ query: [String: Any], _ operation: String) throws {
-    // The macOS file keychain may delete only one match per call; repeat
-    // until nothing is left. The cap guards against a keychain that keeps
-    // reporting success.
-    for _ in 0..<10_000 {
+    // SecItemDelete removes every match in one call, except in the macOS
+    // file keychain, which may remove only one. Repeat only there: the
+    // data-protection keychain can keep reporting success for a query with
+    // kSecAttrSynchronizableAny, and a loop would then spin. The cap guards
+    // the file keychain the same way.
+    let attempts = Self.isFileKeychainQuery(query) ? 10_000 : 1
+    for _ in 0..<attempts {
       let status = SecItemDelete(query as CFDictionary)
       switch status {
       case errSecSuccess: continue
@@ -438,6 +441,16 @@ struct KeychainStore {
       default: throw CrossvaultError.keychain(status, operation)
       }
     }
+  }
+
+  /// Whether a query built by `query(account:in:sync:)` goes to the macOS
+  /// file keychain.
+  private static func isFileKeychainQuery(_ query: [String: Any]) -> Bool {
+    #if os(macOS)
+      return query[kSecUseDataProtectionKeychain as String] == nil
+    #else
+      return false
+    #endif
   }
 
   /// Creates or replaces the item, so that afterwards exactly one item with

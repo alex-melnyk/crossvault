@@ -10,6 +10,7 @@
 import 'dart:io';
 
 import 'package:crossvault/crossvault.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -104,6 +105,7 @@ void darwinKeychainTests() {
     Crossvault.reset();
     await vault.deleteAll(config: config());
     await vault.deleteAll(config: config(svc: fssService));
+    debugPrint('crossvault-it: darwin setUp done');
   });
 
   testWidgets('default write is device-only and not synchronizable',

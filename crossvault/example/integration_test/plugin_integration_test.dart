@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crossvault/crossvault.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -43,12 +44,17 @@ void main() {
   final vault = Crossvault();
   final main = storeConfig('main');
   final other = storeConfig('other');
-
+  // Progress lines for the device log (CI captures it): a hang shows up as
+  // the last test that started.
+  var testNumber = 0;
   setUp(() async {
+    debugPrint('crossvault-it: test ${++testNumber} setUp');
     Crossvault.reset();
     await vault.deleteAll(config: main);
     await vault.deleteAll(config: other);
+    debugPrint('crossvault-it: test $testNumber body');
   });
+  tearDown(() => debugPrint('crossvault-it: test $testNumber done'));
 
   testWidgets('set, get, exists, delete', (tester) async {
     expect(await vault.getValue('k', config: main), isNull);

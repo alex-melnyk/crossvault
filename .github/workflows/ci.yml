@@ -162,6 +162,12 @@ jobs:
       - run: bash tool/link_local_packages.sh
       - working-directory: crossvault/example
         run: flutter pub get
+      - name: Kotlin unit tests
+        working-directory: crossvault/example
+        # --config-only generates the Gradle wrapper and settings.
+        run: |
+          flutter build apk --debug --config-only
+          cd android && ./gradlew :crossvault_android:testDebugUnitTest --no-daemon --console=plain
       - name: Integration tests
         uses: reactivecircus/android-emulator-runner@v2
         with:

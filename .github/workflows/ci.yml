@@ -73,7 +73,7 @@ jobs:
     name: integration (iOS simulator)
     needs: package
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -89,12 +89,46 @@ jobs:
             | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
           echo "Using simulator $udid"
           xcrun simctl boot "$udid"
+          # Wait until the simulator has finished booting; an app launched
+          # earlier may never connect to flutter test.
+          xcrun simctl bootstatus "$udid" -b
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Integration tests
         working-directory: crossvault/example
+        timeout-minutes: 35
         run: |
           flutter pub get
-          flutter test integration_test/plugin_integration_test.dart -d "${{ steps.sim.outputs.udid }}"
+          run_tests() {
+            flutter test integration_test/plugin_integration_test.dart -d "${{ steps.sim.outputs.udid }}" --reporter expanded 2>&1 \
+              | tee "$RUNNER_TEMP/flutter-test.log"
+            return "${PIPESTATUS[0]}"
+          }
+          run_tests && exit 0
+          # Retry once when flutter test lost the app before any test ran
+          # (a simulator hiccup on hosted runners), not on a test failure.
+          if grep -qE 'waiting for a debug connection|Failed to start Dart Development Service|loading .*\[E\]' \
+            "$RUNNER_TEMP/flutter-test.log"; then
+            echo "::warning::flutter test did not connect to the app; retrying once."
+            run_tests
+          else
+            exit 1
+          fi
+      - name: Simulator log
+        # The app's log shows the test progress lines (crossvault-it) and
+        # keychain errors when the test step fails or hangs.
+        if: failure() || cancelled()
+        run: |
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 45m --style compact \
+            --predicate 'process == "Runner"' > "$RUNNER_TEMP/simulator.log" 2>&1 || true
+          grep -E 'crossvault-it|flutter:|SecItem|keychain|Keychain' "$RUNNER_TEMP/simulator.log" \
+            | tail -n 300 || true
+      - name: Upload the simulator log
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-log
+          path: ${{ runner.temp }}/simulator.log
+          if-no-files-found: ignore
 
   integration-macos:
     name: integration (macOS)

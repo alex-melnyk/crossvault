@@ -38,10 +38,16 @@ Rules:
 - A write sets `kSecAttrAccessible` and `kSecAttrSynchronizable` from the
   options, also when it replaces an item written by 1.x or by another
   library.
+- macOS with `useDataProtectionKeychain: false` (file-based keychain):
+  `kSecUseDataProtectionKeychain`, `kSecAttrAccessible` and
+  `kSecAttrSynchronizable` are not set; the file keychain does not support
+  them.
 - macOS with `migrateFromFileKeychain` (default): an item that is missing in
   the data-protection keychain but exists in the file-based keychain with the
   same service and account is copied to the data-protection keychain, read
   back, then deleted from the file-based keychain.
+  `readAll` includes (and moves) such items; `deleteValue` and `deleteAll`
+  delete them from both keychains.
 
 Reading from Swift:
 
@@ -63,7 +69,9 @@ let value = (status == errSecSuccess)
 
 Items written by `flutter_secure_storage` use the same shape with service
 `flutter_secure_storage_service`; read them with
-`IOSOptions(service: 'flutter_secure_storage_service')`.
+`IOSOptions(service: 'flutter_secure_storage_service')`. Its default
+accessibility is `kSecAttrAccessibleWhenUnlocked`; the next crossvault write
+rewrites it with the configured class.
 
 ## Android: Keystore backend (default)
 

@@ -156,7 +156,7 @@ await vault.setValue(
   `accessGroup`.
 - **macOS:** sign the app (the data-protection keychain needs an
   application identifier); add `keychain-access-groups` when you use
-  `accessGroup`.
+  `accessGroup`. Quick guide: [IOS_MACOS_SETUP_QUICK.md](IOS_MACOS_SETUP_QUICK.md).
 - **Android:** exclude the crossvault files from Auto Backup and device
   transfer. A restored copy can never be decrypted, because Keystore keys
   are not backed up.

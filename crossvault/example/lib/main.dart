@@ -6,7 +6,7 @@ import 'package:crossvault/crossvault.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   // Example: Initialize with global configuration for all platforms (optional)
   // Uncomment to test with platform-specific settings
   /*
@@ -14,17 +14,17 @@ void main() async {
     config: CrossvaultConfig(
       ios: IOSOptions(
         accessGroup: 'io.alexmelnyk.crossvault.shared',
-        synchronizable: true,
-        accessibility: IOSAccessibility.afterFirstUnlock,
+        synchronizable: false,
+        accessibility: IOSAccessibility.afterFirstUnlockThisDeviceOnly,
       ),
       macos: MacOSOptions(
         accessGroup: 'io.alexmelnyk.crossvault.shared',
-        synchronizable: true,
-        accessibility: MacOSAccessibility.afterFirstUnlock,
+        synchronizable: false,
+        accessibility: MacOSAccessibility.afterFirstUnlockThisDeviceOnly,
       ),
       android: AndroidOptions(
         sharedPreferencesName: 'crossvault_secure_storage',
-        resetOnError: true,
+        resetOnError: false,
       ),
       windows: WindowsOptions(
         prefix: 'crossvault',
@@ -33,7 +33,7 @@ void main() async {
     ),
   );
   */
-  
+
   runApp(const MyApp());
 }
 
@@ -64,7 +64,7 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
   final _crossvault = Crossvault();
   final _keyController = TextEditingController();
   final _valueController = TextEditingController();
-  
+
   String _platformVersion = 'Unknown';
   String _result = '';
   bool _isLoading = false;
@@ -124,16 +124,16 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
     if (_storageMode == StorageMode.privateMode) {
       return '🔒 Private: Data stored only for this app';
     }
-    
+
     // Shared mode descriptions per platform
     if (Platform.isIOS || Platform.isMacOS) {
-      return '🌐 Shared: iCloud Keychain sync (real-time, requires Apple ID)';
+      return '🌐 Shared: Keychain access group, device-only';
     } else if (Platform.isAndroid) {
-      return '🌐 Shared: Auto Backup to Google Drive (~24h, requires Google account)';
+      return '🌐 Shared: named store, device-only';
     } else if (Platform.isWindows) {
-      return '🌐 Shared: Windows Credential Manager (local machine)';
+      return '🌐 Shared: named namespace, device-only';
     }
-    
+
     return '🔒 Private mode';
   }
 
@@ -141,25 +141,25 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
     if (_storageMode == StorageMode.privateMode) {
       return null; // Use default (private)
     }
-    
+
     // Shared mode with platform-specific configuration
     return CrossvaultConfig(
       ios: IOSOptions(
         accessGroup: 'io.alexmelnyk.crossvault.shared',
-        synchronizable: true,  // Enable iCloud Keychain sync
-        accessibility: IOSAccessibility.afterFirstUnlock,
+        // Device-only: never synced to iCloud.
+        accessibility: IOSAccessibility.afterFirstUnlockThisDeviceOnly,
       ),
       macos: MacOSOptions(
         accessGroup: 'io.alexmelnyk.crossvault.shared',
-        synchronizable: true,  // Enable iCloud Keychain sync
-        accessibility: MacOSAccessibility.afterFirstUnlock,
+        // Device-only: never synced to iCloud.
+        accessibility: MacOSAccessibility.afterFirstUnlockThisDeviceOnly,
       ),
       android: AndroidOptions(
         sharedPreferencesName: 'crossvault_secure_storage',
-        resetOnError: true,  // Auto-reset on decryption error
+        // Errors are reported, never wiped silently.
       ),
-      // Note: Android uses Auto Backup (configured in AndroidManifest.xml)
-      // Backup happens automatically every ~24 hours to Google Drive
+      // The store is excluded from Auto Backup: a restored copy can never
+      // be decrypted because Keystore keys are not backed up.
       windows: WindowsOptions(
         prefix: 'crossvault',
         persist: WindowsPersist.localMachine,
@@ -170,7 +170,7 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
   Future<void> _setValue() async {
     final key = _keyController.text.trim();
     final value = _valueController.text.trim();
-    
+
     if (key.isEmpty || value.isEmpty) {
       setState(() => _result = 'Error: Key and value are required');
       return;
@@ -184,7 +184,7 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
 
   Future<void> _getValue() async {
     final key = _keyController.text.trim();
-    
+
     if (key.isEmpty) {
       setState(() => _result = 'Error: Key is required');
       return;
@@ -205,7 +205,7 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
 
   Future<void> _existsKey() async {
     final key = _keyController.text.trim();
-    
+
     if (key.isEmpty) {
       setState(() => _result = 'Error: Key is required');
       return;
@@ -213,13 +213,14 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
 
     await _executeOperation(() async {
       final exists = await _crossvault.existsKey(key, config: _getConfig());
-      setState(() => _result = 'Key "$key" ${exists ? "exists" : "does not exist"}');
+      setState(
+          () => _result = 'Key "$key" ${exists ? "exists" : "does not exist"}');
     });
   }
 
   Future<void> _deleteValue() async {
     final key = _keyController.text.trim();
-    
+
     if (key.isEmpty) {
       setState(() => _result = 'Error: Key is required');
       return;
@@ -237,7 +238,8 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Confirm Delete All'),
-        content: const Text('Are you sure you want to delete all stored values?'),
+        content:
+            const Text('Are you sure you want to delete all stored values?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -245,7 +247,8 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete All', style: TextStyle(color: Colors.red)),
+            child:
+                const Text('Delete All', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
@@ -265,7 +268,7 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
   Widget build(BuildContext context) {
     // Add top padding for macOS traffic light buttons
     final topPadding = Platform.isMacOS ? 40.0 : 0.0;
-    
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Crossvault Demo'),
@@ -285,7 +288,8 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
                   children: [
                     const Text(
                       'Platform Information',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      style:
+                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 8),
                     Text('Running on: $_platformVersion'),
@@ -293,9 +297,9 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
                 ),
               ),
             ),
-            
+
             const SizedBox(height: 16),
-            
+
             // Storage Mode Selector
             Card(
               child: Padding(
@@ -305,7 +309,8 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
                   children: [
                     const Text(
                       'Storage Mode',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      style:
+                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 8),
                     SegmentedButton<StorageMode>(
@@ -338,9 +343,9 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
                 ),
               ),
             ),
-            
+
             const SizedBox(height: 16),
-            
+
             // Input Fields
             Card(
               child: Padding(
@@ -350,7 +355,8 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
                   children: [
                     const Text(
                       'Key-Value Storage',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      style:
+                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 16),
                     TextField(
@@ -377,9 +383,9 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
                 ),
               ),
             ),
-            
+
             const SizedBox(height: 16),
-            
+
             // Action Buttons
             Card(
               child: Padding(
@@ -389,7 +395,8 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
                   children: [
                     const Text(
                       'Operations',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      style:
+                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 12),
                     Wrap(
@@ -435,9 +442,9 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
                 ),
               ),
             ),
-            
+
             const SizedBox(height: 16),
-            
+
             // Result Display
             if (_result.isNotEmpty || _isLoading)
               Card(
@@ -468,7 +475,8 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
                           const SizedBox(width: 8),
                           const Text(
                             'Result',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),
@@ -481,9 +489,9 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
                   ),
                 ),
               ),
-            
+
             const SizedBox(height: 16),
-            
+
             // Quick Examples
             Card(
               child: Padding(
@@ -493,10 +501,12 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
                   children: [
                     const Text(
                       'Quick Examples',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      style:
+                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 8),
-                    _buildQuickExample('user_token', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9'),
+                    _buildQuickExample(
+                        'user_token', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9'),
                     _buildQuickExample('api_key', 'sk_test_1234567890'),
                     _buildQuickExample('user_email', 'user@example.com'),
                   ],

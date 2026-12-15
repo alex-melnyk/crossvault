@@ -74,7 +74,8 @@ abstract final class CrossvaultChannel {
 
   // Common arguments.
 
-  /// Argument (`String`, non-empty): the item key.
+  /// Argument (`String`): the item key. Non-empty, no control characters
+  /// (U+0000-U+001F, U+007F); validated on the Dart side.
   static const String argKey = 'key';
 
   /// Argument (`String`): the value to store.

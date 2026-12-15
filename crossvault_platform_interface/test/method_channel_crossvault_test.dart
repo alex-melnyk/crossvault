@@ -215,6 +215,24 @@ void main() {
       expect(calls, isEmpty);
     });
 
+    test('keys with control characters are rejected', () async {
+      for (final key in ['a\u0000b', 'line\nbreak', 'tab\t', 'del\u007F']) {
+        await expectLater(
+          platform.existsKey(key),
+          throwsA(
+            isA<CrossvaultException>().having(
+              (e) => e.code,
+              'code',
+              CrossvaultErrorCode.invalidArgument,
+            ),
+          ),
+        );
+      }
+      expect(calls, isEmpty);
+      respond = (_) => true;
+      expect(await platform.existsKey('ключ/鍵/🔑 with spaces'), isTrue);
+    });
+
     test('invalid options are rejected without a channel call', () async {
       await expectLater(
         platform.setValue(

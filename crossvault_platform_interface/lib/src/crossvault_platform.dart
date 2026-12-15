@@ -18,7 +18,8 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 /// * [existsKey] returns `false` only when the key does not exist.
 /// * [setValue] completes only after the value is durably stored.
 /// * [deleteValue] succeeds when the key does not exist.
-/// * Keys must be non-empty. The empty string is a valid value.
+/// * Keys must be non-empty and free of control characters. Values may be
+///   any string, including the empty string.
 /// * `prefix` in [readAll] and [deleteAll] is a case-sensitive
 ///   `startsWith` filter on keys; `null` means every key of the store.
 /// * A store never sees or deletes items of another store (another
@@ -45,15 +46,26 @@ abstract class CrossvaultPlatform extends PlatformInterface {
     _instance = instance;
   }
 
+  static final RegExp _controlCharacters = RegExp(r'[\u0000-\u001F\u007F]');
+
   /// Throws [CrossvaultException] with [CrossvaultErrorCode.invalidArgument]
-  /// when [key] is empty or [options] are invalid.
+  /// when [key] is empty or contains a control character (U+0000-U+001F,
+  /// U+007F), or when [options] are invalid.
   ///
-  /// Implementations call this before touching storage.
+  /// The key rule is the same on every platform, so a key that works on one
+  /// platform works on all of them. Implementations call this before
+  /// touching storage.
   static void validateArguments({String? key, CrossvaultOptions? options}) {
     if (key != null && key.isEmpty) {
       throw const CrossvaultException(
         CrossvaultErrorCode.invalidArgument,
         message: 'Key must not be empty.',
+      );
+    }
+    if (key != null && _controlCharacters.hasMatch(key)) {
+      throw const CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'Key must not contain control characters.',
       );
     }
     options?.validate();

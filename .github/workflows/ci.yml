@@ -137,6 +137,9 @@ jobs:
         run: |
           flutter pub get
           flutter test integration_test -d windows
+      - name: Native unit tests
+        working-directory: crossvault/example
+        run: build\windows\x64\plugins\crossvault_windows\Debug\crossvault_windows_test.exe
 
   integration-android:
     name: integration (Android emulator)

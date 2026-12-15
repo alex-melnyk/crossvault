@@ -99,6 +99,8 @@ add_executable(${TEST_RUNNER}
   ${PLUGIN_SOURCES}
 )
 apply_standard_settings(${TEST_RUNNER})
+# The tests hold u8"" literals; read the sources as UTF-8 on any code page.
+target_compile_options(${TEST_RUNNER} PRIVATE /utf-8)
 # The 1.x plugin (test/legacy_v1, verbatim) writes items exactly as 1.x did.
 set_source_files_properties(test/legacy_v1_plugin.cpp PROPERTIES
   COMPILE_OPTIONS "/W0;/WX-")

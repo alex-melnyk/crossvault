@@ -295,8 +295,9 @@ bool DeleteTpmKey(const std::wstring& name) {
   bool deleted = false;
   if (NCryptOpenKey(provider, &key, name.c_str(), 0, NCRYPT_SILENT_FLAG) ==
       ERROR_SUCCESS) {
-    // NCryptDeleteKey frees the handle on success.
-    if (NCryptDeleteKey(key, NCRYPT_SILENT_FLAG) == ERROR_SUCCESS) {
+    // NCryptDeleteKey frees the handle on success. The platform provider
+    // rejects NCRYPT_SILENT_FLAG here with NTE_BAD_FLAGS.
+    if (NCryptDeleteKey(key, 0) == ERROR_SUCCESS) {
       deleted = true;
     } else {
       NCryptFreeObject(key);

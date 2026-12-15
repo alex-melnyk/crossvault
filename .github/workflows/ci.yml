@@ -2,15 +2,25 @@ name: CI
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main, develop]
   pull_request:
-    branches: [ main, develop ]
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep in sync with publish.yml.
+  FLUTTER_VERSION: '3.38.10'
 
 jobs:
-  analyze:
+  package:
+    name: ${{ matrix.package }}
     runs-on: ubuntu-latest
-    
     strategy:
+      fail-fast: false
       matrix:
         package:
           - crossvault_platform_interface
@@ -19,47 +29,146 @@ jobs:
           - crossvault_macos
           - crossvault_windows
           - crossvault
-    
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.27.0'
-          channel: 'stable'
-      
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Use the packages from this checkout
+        run: bash tool/link_local_packages.sh
       - name: Install dependencies
         working-directory: ${{ matrix.package }}
         run: flutter pub get
-      
-      - name: Analyze code
+      - name: Check formatting
+        working-directory: ${{ matrix.package }}
+        run: dart format --output=none --set-exit-if-changed .
+      - name: Analyze
         working-directory: ${{ matrix.package }}
         run: flutter analyze
-      
-      - name: Run tests
+      - name: Unit tests
         working-directory: ${{ matrix.package }}
         run: flutter test
-        continue-on-error: true
-  
+
   example:
+    name: example (analyze)
     runs-on: ubuntu-latest
-    
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.27.0'
-          channel: 'stable'
-      
-      - name: Install dependencies
-        working-directory: crossvault/example
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: bash tool/link_local_packages.sh
+      - working-directory: crossvault/example
         run: flutter pub get
-      
-      - name: Analyze example
-        working-directory: crossvault/example
+      - working-directory: crossvault/example
+        run: dart format --output=none --set-exit-if-changed lib integration_test test
+      - working-directory: crossvault/example
         run: flutter analyze
+
+  integration-ios:
+    name: integration (iOS simulator)
+    needs: package
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: bash tool/link_local_packages.sh
+      - name: Boot an iPhone simulator
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available -j \
+            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          echo "Using simulator $udid"
+          xcrun simctl boot "$udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Integration tests
+        working-directory: crossvault/example
+        run: |
+          flutter pub get
+          flutter test integration_test -d "${{ steps.sim.outputs.udid }}"
+
+  integration-macos:
+    name: integration (macOS)
+    needs: package
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: bash tool/link_local_packages.sh
+      - name: Integration tests
+        working-directory: crossvault/example
+        # The runner has no signing identity, so the data-protection
+        # keychain is not available (errSecMissingEntitlement). Test the
+        # file-based keychain here; see the integration test header.
+        run: |
+          flutter pub get
+          flutter test integration_test -d macos --dart-define=CROSSVAULT_IT_FILE_KEYCHAIN=true
+
+  integration-windows:
+    name: integration (Windows)
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - shell: bash
+        run: bash tool/link_local_packages.sh
+      - name: Integration tests
+        working-directory: crossvault/example
+        run: |
+          flutter pub get
+          flutter test integration_test -d windows
+
+  integration-android:
+    name: integration (Android emulator)
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: bash tool/link_local_packages.sh
+      - working-directory: crossvault/example
+        run: flutter pub get
+      - name: Integration tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          working-directory: crossvault/example
+          script: flutter test integration_test -d emulator-5554

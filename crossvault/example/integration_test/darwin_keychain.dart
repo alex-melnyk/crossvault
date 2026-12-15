@@ -4,14 +4,14 @@
 // app's `crossvault_example/keychain_probe` channel (see
 // ios/Runner/AppDelegate.swift and macos/Runner/MainFlutterWindow.swift),
 // and write items the way flutter_secure_storage, 1.x or host-app code do.
-// On other platforms every test returns at once.
+// On other platforms every test returns at once. Not a test file of its
+// own: plugin_integration_test.dart calls [darwinKeychainTests].
 
 import 'dart:io';
 
 import 'package:crossvault/crossvault.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 
 /// See plugin_integration_test.dart: CI tests the macOS file-based keychain.
 const bool fileKeychain = bool.fromEnvironment('CROSSVAULT_IT_FILE_KEYCHAIN');
@@ -34,6 +34,9 @@ const accessibleRaw = {
 
 const service = 'crossvault.it.darwin';
 const fssService = 'flutter_secure_storage_service';
+
+/// A keychain call that never returns fails its test instead of the run.
+const perTest = Timeout(Duration(seconds: 90));
 
 CrossvaultConfig config({
   String svc = service,
@@ -90,9 +93,10 @@ Future<void> addRaw(
   expect(status, 0, reason: 'SecItemAdd status');
 }
 
-void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-
+/// Registers the tests. Called from plugin_integration_test.dart, so they run
+/// in the same app launch (a second test file means a second launch, which
+/// is unreliable on macOS runners).
+void darwinKeychainTests() {
   final vault = Crossvault();
 
   setUp(() async {
@@ -110,7 +114,7 @@ void main() {
     expect(items, hasLength(1));
     expect(items.single['accessible'], 'cku');
     expect(items.single['synchronizable'], isFalse);
-  });
+  }, timeout: perTest);
 
   testWidgets('accessibility is applied on add and on update', (tester) async {
     if (!isDarwin || !dataProtection) return;
@@ -134,7 +138,7 @@ void main() {
       );
       expect(await vault.getValue('acc', config: config()), 'b');
     }
-  });
+  }, timeout: perTest);
 
   testWidgets('reads a flutter_secure_storage item in place', (tester) async {
     if (!isDarwin) return;
@@ -155,7 +159,7 @@ void main() {
     final items = await attributes('fss.token', svc: fssService);
     expect(items, hasLength(1));
     if (dataProtection) expect(items.single['accessible'], 'cku');
-  });
+  }, timeout: perTest);
 
   testWidgets('a synchronizable item is found and overwritten', (tester) async {
     if (!isDarwin || !dataProtection) return;
@@ -183,7 +187,7 @@ void main() {
 
     await vault.deleteValue('sync', config: config());
     expect(await attributes('sync'), isEmpty);
-  });
+  }, timeout: perTest);
 
   testWidgets('macOS: items move from the file keychain on read',
       (tester) async {
@@ -217,5 +221,5 @@ void main() {
     // deleteValue removes the file keychain copy too.
     await vault.deleteValue('legacy3', config: config());
     expect(await attributes('legacy3', file: true), isEmpty);
-  });
+  }, timeout: perTest);
 }

@@ -12,6 +12,8 @@ import 'package:crossvault/crossvault.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'darwin_keychain.dart' as darwin;
+
 /// CI runners have no signing identity, so a macOS test build cannot use the
 /// data-protection keychain there (errSecMissingEntitlement). CI passes
 /// `--dart-define=CROSSVAULT_IT_FILE_KEYCHAIN=true` to test the file-based
@@ -182,4 +184,6 @@ void main() {
       throwsCode(CrossvaultErrorCode.invalidArgument),
     );
   });
+
+  group('iOS/macOS keychain', darwin.darwinKeychainTests);
 }

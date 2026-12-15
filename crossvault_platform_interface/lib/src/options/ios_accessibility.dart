@@ -1,31 +1,43 @@
-/// iOS Keychain accessibility levels.
+/// iOS Keychain accessibility classes (`kSecAttrAccessible*`).
 ///
-/// Determines when a keychain item can be accessed.
+/// Determines when a keychain item can be read and whether it may leave the
+/// device. Values ending in `ThisDeviceOnly` are never synced to iCloud
+/// Keychain and are not restored from a backup onto another device.
+///
+/// The default is [afterFirstUnlockThisDeviceOnly]: readable by background
+/// work (push handling) once the user unlocked the device after boot, and
+/// never leaves the device.
 enum IOSAccessibility {
-  /// The item can only be accessed when the device is unlocked.
-  ///
-  /// This is the most secure option. The item cannot be accessed
-  /// when the device is locked.
+  /// `kSecAttrAccessibleWhenUnlocked`: readable only while the device is
+  /// unlocked. May be synced and restored to another device.
   whenUnlocked,
 
-  /// The item can be accessed after the first unlock.
-  ///
-  /// This is the default and recommended option. The item can be accessed
-  /// after the device has been unlocked once after boot.
+  /// `kSecAttrAccessibleAfterFirstUnlock`: readable after the first unlock
+  /// since boot. May be synced and restored to another device. The 1.x
+  /// default.
   afterFirstUnlock,
 
-  /// The item can always be accessed.
-  ///
-  /// This is the least secure option. The item can be accessed even
-  /// when the device is locked. Not recommended for sensitive data.
+  /// `kSecAttrAccessibleAlways`: always readable.
+  @Deprecated('Deprecated by Apple since iOS 12. Use afterFirstUnlock.')
   always,
 
-  /// Same as [whenUnlocked], but the item is not synced with iCloud.
+  /// `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`.
   whenUnlockedThisDeviceOnly,
 
-  /// Same as [afterFirstUnlock], but the item is not synced with iCloud.
+  /// `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. The default.
   afterFirstUnlockThisDeviceOnly,
 
-  /// Same as [always], but the item is not synced with iCloud.
+  /// `kSecAttrAccessibleAlwaysThisDeviceOnly`.
+  @Deprecated(
+    'Deprecated by Apple since iOS 12. Use afterFirstUnlockThisDeviceOnly.',
+  )
   alwaysThisDeviceOnly,
+
+  /// `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly`: readable only while
+  /// unlocked and only while a passcode is set. Removing the passcode
+  /// deletes the item.
+  whenPasscodeSetThisDeviceOnly;
+
+  /// Whether the item is bound to this device (never synced or migrated).
+  bool get isThisDeviceOnly => name.endsWith('ThisDeviceOnly');
 }

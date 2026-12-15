@@ -1,14 +1,30 @@
+import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
 import 'package:crossvault_platform_interface/src/method_channel_crossvault.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 /// The interface that implementations of crossvault must implement.
 ///
-/// Platform implementations should extend this class rather than implement it as `crossvault`
-/// does not consider newly added methods to be breaking changes. Extending this class
-/// (using `extends`) ensures that the subclass will get the default implementation, while
-/// platform implementations that `implements` this interface will be broken by newly added
-/// [CrossvaultPlatform] methods.
+/// Platform implementations should extend this class (or
+/// [MethodChannelCrossvault]) rather than implement it, so that new methods
+/// get a default implementation.
+///
+/// ## Contract
+///
+/// * Every method throws only `CrossvaultException`.
+/// * [getValue] returns `null` only when the key does not exist. A key that
+///   exists but cannot be read throws (`deviceLocked`, `dataCorrupted`,
+///   `keyInvalidated`, ...); it is never reported as missing.
+/// * [existsKey] returns `false` only when the key does not exist.
+/// * [setValue] completes only after the value is durably stored.
+/// * [deleteValue] succeeds when the key does not exist.
+/// * Keys must be non-empty. The empty string is a valid value.
+/// * `prefix` in [readAll] and [deleteAll] is a case-sensitive
+///   `startsWith` filter on keys; `null` means every key of the store.
+/// * A store never sees or deletes items of another store (another
+///   service / access group, preferences name or namespace).
+/// * Implementations must be safe to call concurrently from several
+///   isolates or engines in one process; each single operation is atomic.
 abstract class CrossvaultPlatform extends PlatformInterface {
   /// Constructs a CrossvaultPlatform.
   CrossvaultPlatform() : super(token: _token);
@@ -22,38 +38,40 @@ abstract class CrossvaultPlatform extends PlatformInterface {
   /// Defaults to [MethodChannelCrossvault].
   static CrossvaultPlatform get instance => _instance;
 
-  /// Platform-specific implementations should set this with their own
-  /// platform-specific class that extends [CrossvaultPlatform] when
+  /// Platform-specific implementations set this with their own class that
+  /// extends [CrossvaultPlatform] when they register themselves.
   static set instance(CrossvaultPlatform instance) {
     PlatformInterface.verifyToken(instance, _token);
     _instance = instance;
   }
 
-  /// Checks if a key exists in the secure storage.
+  /// Throws [CrossvaultException] with [CrossvaultErrorCode.invalidArgument]
+  /// when [key] is empty or [options] are invalid.
   ///
-  /// Returns `true` if the key exists, `false` otherwise.
+  /// Implementations call this before touching storage.
+  static void validateArguments({String? key, CrossvaultOptions? options}) {
+    if (key != null && key.isEmpty) {
+      throw const CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'Key must not be empty.',
+      );
+    }
+    options?.validate();
+  }
+
+  /// Whether an item with [key] exists.
   ///
-  /// [key] The key to check for existence.
-  /// [options] Platform-specific options (IOSOptions, MacOSOptions, AndroidOptions, WindowsOptions).
+  /// Returns `false` only when the item does not exist.
   Future<bool> existsKey(String key, {CrossvaultOptions? options}) {
     throw UnimplementedError('existsKey() has not been implemented.');
   }
 
-  /// Retrieves a value from the secure storage.
-  ///
-  /// Returns the value associated with the key, or `null` if not found.
-  ///
-  /// [key] The key to retrieve the value for.
-  /// [options] Platform-specific options (IOSOptions, MacOSOptions, AndroidOptions, WindowsOptions).
+  /// The value stored under [key], or `null` if there is none.
   Future<String?> getValue(String key, {CrossvaultOptions? options}) {
     throw UnimplementedError('getValue() has not been implemented.');
   }
 
-  /// Stores a value in the secure storage.
-  ///
-  /// [key] The key to store the value under.
-  /// [value] The value to store.
-  /// [options] Platform-specific options (IOSOptions, MacOSOptions, AndroidOptions, WindowsOptions).
+  /// Stores [value] under [key], replacing any existing value.
   Future<void> setValue(
     String key,
     String value, {
@@ -62,18 +80,27 @@ abstract class CrossvaultPlatform extends PlatformInterface {
     throw UnimplementedError('setValue() has not been implemented.');
   }
 
-  /// Deletes a value from the secure storage.
-  ///
-  /// [key] The key to delete.
-  /// [options] Platform-specific options (IOSOptions, MacOSOptions, AndroidOptions, WindowsOptions).
+  /// Deletes the value stored under [key], if any.
   Future<void> deleteValue(String key, {CrossvaultOptions? options}) {
     throw UnimplementedError('deleteValue() has not been implemented.');
   }
 
-  /// Deletes all values from the secure storage.
+  /// Returns every item of the store whose key starts with [prefix] (every
+  /// item when [prefix] is `null`).
   ///
-  /// [options] Platform-specific options (IOSOptions, MacOSOptions, AndroidOptions, WindowsOptions).
-  Future<void> deleteAll({CrossvaultOptions? options}) {
+  /// If any matching item cannot be read, throws `CrossvaultException`
+  /// (`dataCorrupted` or `keyInvalidated`) listing the keys in
+  /// `CrossvaultException.unreadableKeys`.
+  Future<Map<String, String>> readAll({
+    String? prefix,
+    CrossvaultOptions? options,
+  }) {
+    throw UnimplementedError('readAll() has not been implemented.');
+  }
+
+  /// Deletes every item of the store whose key starts with [prefix] (every
+  /// item of the store when [prefix] is `null`).
+  Future<void> deleteAll({String? prefix, CrossvaultOptions? options}) {
     throw UnimplementedError('deleteAll() has not been implemented.');
   }
 }

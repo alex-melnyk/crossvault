@@ -1,50 +1,158 @@
+import 'package:crossvault_platform_interface/src/channel_contract.dart';
+import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:crossvault_platform_interface/src/options/macos_accessibility.dart';
 
-/// Options for macOS platform.
+/// Options for macOS (Keychain, `kSecClassGenericPassword`).
 ///
-/// Provides configuration for macOS Keychain operations.
-/// Similar to iOS but with macOS-specific considerations.
+/// One item is identified by ([service], key, [accessGroup]). See
+/// STORAGE_LAYOUT.md for the exact attributes.
+///
+/// Defaults:
+///
+/// | Field | Default |
+/// |---|---|
+/// | [service] | `io.alexmelnyk.crossvault` ([defaultService], same as 1.x) |
+/// | [accessGroup] | `null` (the app's default access group) |
+/// | [accessibility] | [MacOSAccessibility.afterFirstUnlockThisDeviceOnly] |
+/// | [synchronizable] | `false` |
+/// | [useDataProtectionKeychain] | `true` |
+/// | [migrateFromFileKeychain] | `true` |
+///
+/// The data-protection keychain needs a signed app with an application
+/// identifier (and `keychain-access-groups` when [accessGroup] is set).
+/// Unsigned or ad-hoc signed builds get
+/// `CrossvaultErrorCode.missingEntitlement`; crossvault never falls back to
+/// the file-based keychain on its own.
 class MacOSOptions extends CrossvaultOptions {
-  /// Creates macOS-specific options.
-  ///
-  /// [accessGroup] The Keychain access group identifier for sharing data
-  /// between apps with the same Team ID.
-  ///
-  /// [synchronizable] Whether to sync this item with iCloud Keychain.
-  /// Defaults to `false`.
-  ///
-  /// [accessibility] The accessibility level for the keychain item.
-  /// See [MacOSAccessibility] for available options.
+  /// Creates macOS options. Omitted fields use the defaults above.
   const MacOSOptions({
+    String? service,
     this.accessGroup,
-    this.synchronizable = false,
-    this.accessibility = MacOSAccessibility.afterFirstUnlock,
-  });
+    bool? synchronizable,
+    MacOSAccessibility? accessibility,
+    bool? useDataProtectionKeychain,
+    bool? migrateFromFileKeychain,
+  })  : _service = service,
+        _synchronizable = synchronizable,
+        _accessibility = accessibility,
+        _useDataProtectionKeychain = useDataProtectionKeychain,
+        _migrateFromFileKeychain = migrateFromFileKeychain;
 
-  /// The Keychain access group identifier.
+  /// Keychain service used when none is given (the 1.x value).
+  static const String defaultService = 'io.alexmelnyk.crossvault';
+
+  /// Accessibility used when none is given.
+  static const MacOSAccessibility defaultAccessibility =
+      MacOSAccessibility.afterFirstUnlockThisDeviceOnly;
+
+  final String? _service;
+  final bool? _synchronizable;
+  final MacOSAccessibility? _accessibility;
+  final bool? _useDataProtectionKeychain;
+  final bool? _migrateFromFileKeychain;
+
+  /// The Keychain service (`kSecAttrService`).
+  String get service => _service ?? defaultService;
+
+  /// The Keychain access group (`kSecAttrAccessGroup`), including the team
+  /// ID prefix, for example `ABCDE12345.com.example.shared`.
   final String? accessGroup;
 
-  /// Whether to synchronize this item with iCloud Keychain.
-  final bool synchronizable;
+  /// Whether new writes are synced through iCloud Keychain. Defaults to
+  /// `false`. Cannot be combined with a `ThisDeviceOnly` accessibility.
+  bool get synchronizable => _synchronizable ?? false;
 
-  /// The accessibility level for the keychain item.
-  final MacOSAccessibility accessibility;
+  /// When the item can be read (`kSecAttrAccessible`).
+  MacOSAccessibility get accessibility =>
+      _accessibility ?? defaultAccessibility;
+
+  /// Whether to use the data-protection keychain
+  /// (`kSecUseDataProtectionKeychain`). Defaults to `true`.
+  ///
+  /// Set it to `false` only to keep the 1.x file-based keychain, for
+  /// example in local unsigned debug builds.
+  bool get useDataProtectionKeychain => _useDataProtectionKeychain ?? true;
+
+  /// Whether items still in the file-based keychain (written by 1.x) are
+  /// moved into the data-protection keychain when found. Defaults to
+  /// `true`. Ignored when [useDataProtectionKeychain] is `false`.
+  bool get migrateFromFileKeychain => _migrateFromFileKeychain ?? true;
 
   @override
   MacOSOptions merge(CrossvaultOptions? other) {
-    if (other == null || other is! MacOSOptions) {
-      return this;
-    }
+    if (other is! MacOSOptions) return this;
     return MacOSOptions(
+      service: other._service ?? _service,
       accessGroup: other.accessGroup ?? accessGroup,
-      synchronizable: other.synchronizable,
-      accessibility: other.accessibility,
+      synchronizable: other._synchronizable ?? _synchronizable,
+      accessibility: other._accessibility ?? _accessibility,
+      useDataProtectionKeychain:
+          other._useDataProtectionKeychain ?? _useDataProtectionKeychain,
+      migrateFromFileKeychain:
+          other._migrateFromFileKeychain ?? _migrateFromFileKeychain,
     );
   }
 
   @override
-  String toString() {
-    return 'MacOSOptions(accessGroup: $accessGroup, synchronizable: $synchronizable, accessibility: $accessibility)';
+  Map<String, Object?> toChannelArguments() => {
+        CrossvaultChannel.argService: service,
+        CrossvaultChannel.argAccessGroup: accessGroup,
+        CrossvaultChannel.argAccessibility: accessibility.name,
+        CrossvaultChannel.argSynchronizable: synchronizable,
+        CrossvaultChannel.argUseDataProtectionKeychain:
+            useDataProtectionKeychain,
+        CrossvaultChannel.argMigrateFromFileKeychain: migrateFromFileKeychain,
+      };
+
+  @override
+  void validate() {
+    if (service.isEmpty) {
+      throw const CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'MacOSOptions.service must not be empty.',
+      );
+    }
+    if (synchronizable && accessibility.isThisDeviceOnly) {
+      throw CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'MacOSOptions.synchronizable cannot be combined with '
+            '${accessibility.name}.',
+      );
+    }
+    if (synchronizable && !useDataProtectionKeychain) {
+      throw const CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'MacOSOptions.synchronizable requires '
+            'useDataProtectionKeychain.',
+      );
+    }
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is MacOSOptions &&
+      other.service == service &&
+      other.accessGroup == accessGroup &&
+      other.synchronizable == synchronizable &&
+      other.accessibility == accessibility &&
+      other.useDataProtectionKeychain == useDataProtectionKeychain &&
+      other.migrateFromFileKeychain == migrateFromFileKeychain;
+
+  @override
+  int get hashCode => Object.hash(
+        service,
+        accessGroup,
+        synchronizable,
+        accessibility,
+        useDataProtectionKeychain,
+        migrateFromFileKeychain,
+      );
+
+  @override
+  String toString() => 'MacOSOptions(service: $service, '
+      'accessGroup: $accessGroup, synchronizable: $synchronizable, '
+      'accessibility: ${accessibility.name}, '
+      'useDataProtectionKeychain: $useDataProtectionKeychain, '
+      'migrateFromFileKeychain: $migrateFromFileKeychain)';
 }

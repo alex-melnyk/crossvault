@@ -1,19 +1,22 @@
-/// Windows Credential Manager persistence levels.
+/// Windows Credential Manager persistence (`CRED_PERSIST_*`).
 ///
-/// Determines how credentials are persisted in Windows.
+/// Only used by `WindowsStorageBackend.credentialManager`. The default
+/// DPAPI file backend ignores it.
 enum WindowsPersist {
-  /// Credentials persist for the current login session only.
-  ///
-  /// The credentials are deleted when the user logs off.
+  /// `CRED_PERSIST_SESSION`: deleted when the user logs off.
   session,
 
-  /// Credentials persist for the local machine.
-  ///
-  /// The credentials are available to all users on the local machine.
+  /// `CRED_PERSIST_LOCAL_MACHINE`: kept across logon sessions for the
+  /// current user on this computer. Does not roam. The default.
   localMachine,
 
-  /// Credentials persist for the enterprise domain.
+  /// `CRED_PERSIST_ENTERPRISE`: roams with the user's domain profile, so
+  /// the secret leaves the device.
   ///
-  /// The credentials are available across the enterprise domain.
+  /// Rejected with `CrossvaultErrorCode.invalidArgument` since 2.0.0.
+  @Deprecated(
+    'Roams the secret off the device. Rejected since 2.0.0; '
+    'use localMachine.',
+  )
   enterprise,
 }

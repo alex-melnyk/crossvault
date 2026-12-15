@@ -94,7 +94,7 @@ jobs:
         working-directory: crossvault/example
         run: |
           flutter pub get
-          flutter test integration_test -d "${{ steps.sim.outputs.udid }}"
+          flutter test integration_test/plugin_integration_test.dart -d "${{ steps.sim.outputs.udid }}"
 
   integration-macos:
     name: integration (macOS)
@@ -116,7 +116,7 @@ jobs:
         # file-based keychain here; see the integration test header.
         run: |
           flutter pub get
-          flutter test integration_test -d macos --dart-define=CROSSVAULT_IT_FILE_KEYCHAIN=true
+          flutter test integration_test/plugin_integration_test.dart -d macos --dart-define=CROSSVAULT_IT_FILE_KEYCHAIN=true
 
   integration-windows:
     name: integration (Windows)
@@ -136,7 +136,7 @@ jobs:
         working-directory: crossvault/example
         run: |
           flutter pub get
-          flutter test integration_test -d windows
+          flutter test integration_test/plugin_integration_test.dart -d windows
 
   integration-android:
     name: integration (Android emulator)
@@ -162,6 +162,12 @@ jobs:
       - run: bash tool/link_local_packages.sh
       - working-directory: crossvault/example
         run: flutter pub get
+      - name: Kotlin unit tests
+        working-directory: crossvault/example
+        # --config-only generates the Gradle wrapper and settings.
+        run: |
+          flutter build apk --debug --config-only
+          cd android && ./gradlew :crossvault_android:testDebugUnitTest --no-daemon --console=plain
       - name: Integration tests
         uses: reactivecircus/android-emulator-runner@v2
         with:

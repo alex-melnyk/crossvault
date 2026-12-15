@@ -116,10 +116,28 @@ Envelope (all integers little-endian):
 |---|---|---|
 | 0 | 4 | magic `CVLT` (ASCII) |
 | 4 | 1 | format version, `0x01` |
-| 5 | 1 | flags; bit 0 = value is TPM-wrapped (layout defined with the TPM work) |
+| 5 | 1 | flags; bit 0 = value is TPM-wrapped; other bits are 0 |
 | 6 | 4 | key length *n* in bytes |
 | 10 | *n* | key, UTF-8 |
-| 10 + *n* | rest | value, UTF-8 (when bit 0 is clear) |
+| 10 + *n* | rest | value, UTF-8 (bit 0 clear), or the TPM payload (bit 0 set) |
+
+TPM payload (`WindowsOptions.useTPM`):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | length *m* of the wrapped key |
+| 4 | *m* | the 32-byte AES key, encrypted with RSA-OAEP (SHA-256, no label) by the TPM key |
+| 4 + *m* | 12 | GCM nonce |
+| 16 + *m* | 16 | GCM tag |
+| 32 + *m* | rest | the value as UTF-8, encrypted with AES-256-GCM; AAD = the key as UTF-8 |
+
+The TPM key is a persisted RSA-2048 decryption key in the Microsoft
+Platform Crypto Provider, per user (no `NCRYPT_MACHINE_KEY_FLAG`), named
+`crossvault:<app id>:<prefix>`, where `<app id>` is
+`<CompanyName>\<ProductName>` from the version resource, or the executable
+name without extension (the same names as the default base directory, also
+when `storageDirectory` is set). It is created by the first TPM write. Reads
+follow the flag, whatever `useTPM` is set to.
 
 Rules:
 
@@ -136,10 +154,21 @@ Rules:
 Legacy (1.x, `WindowsStorageBackend.credentialManager`): one generic
 credential per item, target name `<prefix>:<key>`; `UserName` `crossvault`
 with the value as UTF-16LE in `CredentialBlob` (at most 2560 bytes), or
-`UserName` `crossvault_tpm` with an RSA PKCS#1 blob from the machine key
-`CrossvaultTPMKey` in the Microsoft Platform Crypto Provider. With
-`migrateFromCredentialManager` (default) such entries are copied into the
-file store, read back, and then deleted.
+`UserName` `crossvault_tpm` with an RSA PKCS#1 v1.5 blob of the UTF-8 value
+from the per-user key `CrossvaultTPMKey` in the Microsoft Platform Crypto
+Provider. 1.x used the target name `io.alexmelnyk.crossvault:<key>` when the
+app passed no `WindowsOptions`, so the default prefix `crossvault` also
+looks there (after `crossvault:<key>`). Target names are case-insensitive.
+
+- With `migrateFromCredentialManager` (default) the file store reads such an
+  entry when it has no file for the key (`getValue`, `existsKey`, and
+  `readAll` for every matching entry), writes it to the file store, reads it
+  back, and then deletes the credential. `setValue`, `deleteValue` and
+  `deleteAll` delete the credentials of the keys they touch.
+- The `credentialManager` backend writes `<prefix>:<key>` with `UserName`
+  `crossvault` and UTF-16LE only; a value over 2560 bytes is rejected
+  (`valueTooLarge`), never truncated. It reads `crossvault_tpm` entries but
+  does not write them.
 
 ## Concurrency
 

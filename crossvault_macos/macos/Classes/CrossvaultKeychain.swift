@@ -428,10 +428,8 @@ struct KeychainStore {
 
   private func deleteItems(_ query: [String: Any], _ operation: String) throws {
     // SecItemDelete removes every match in one call, except in the macOS
-    // file keychain, which may remove only one. Repeat only there: the
-    // data-protection keychain can keep reporting success for a query with
-    // kSecAttrSynchronizableAny, and a loop would then spin. The cap guards
-    // the file keychain the same way.
+    // file keychain, which may remove only one. Repeat only there, with a cap
+    // against a keychain that keeps reporting success.
     let attempts = Self.isFileKeychainQuery(query) ? 10_000 : 1
     for _ in 0..<attempts {
       let status = SecItemDelete(query as CFDictionary)

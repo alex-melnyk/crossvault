@@ -1,4 +1,5 @@
 import Flutter
+import Security
 import UIKit
 
 @main
@@ -8,6 +9,66 @@ import UIKit
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
+    if let registrar = registrar(forPlugin: "KeychainProbe") {
+      KeychainProbe.register(registrar.messenger())
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+}
+
+/// Test support for integration_test/darwin_keychain_test.dart: reads keychain
+/// attributes and writes items directly, the way other code (1.x,
+/// flutter_secure_storage, a host app) would. Not part of the plugin.
+enum KeychainProbe {
+  static func register(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "crossvault_example/keychain_probe", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      let args = call.arguments as? [String: Any] ?? [:]
+      let fileKeychain = args["fileKeychain"] as? Bool ?? false
+      var query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: args["service"] as? String ?? "",
+        kSecAttrAccount as String: args["account"] as? String ?? "",
+      ]
+      if !fileKeychain {
+        #if os(macOS)
+          query[kSecUseDataProtectionKeychain as String] = true
+        #endif
+      }
+      switch call.method {
+      case "attributes":
+        if !fileKeychain {
+          query[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
+        }
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        var items: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &items)
+        if status == errSecItemNotFound {
+          result([])
+        } else if status != errSecSuccess {
+          result(FlutterError(code: "\(status)", message: "SecItemCopyMatching", details: nil))
+        } else {
+          let list = (items as? [[String: Any]] ?? []).map { item -> [String: Any] in
+            [
+              "accessible": item[kSecAttrAccessible as String] as? String ?? "",
+              "synchronizable": (item[kSecAttrSynchronizable as String] as? NSNumber)?.boolValue
+                ?? false,
+            ]
+          }
+          result(list)
+        }
+      case "add":
+        query[kSecValueData as String] = Data((args["value"] as? String ?? "").utf8)
+        if !fileKeychain {
+          query[kSecAttrAccessible as String] = (args["accessible"] as? String ?? "ak") as CFString
+          query[kSecAttrSynchronizable as String] = args["synchronizable"] as? Bool ?? false
+        }
+        result(Int(SecItemAdd(query as CFDictionary, nil)))
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }

@@ -1,175 +1,168 @@
 package io.alexmelnyk.crossvault_android
 
 import android.content.Context
-import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import android.os.Handler
+import android.os.Looper
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import io.flutter.plugin.common.MethodChannel.Result
-import java.io.IOException
-import java.security.GeneralSecurityException
+import java.util.concurrent.RejectedExecutionException
 
-/** CrossvaultAndroidPlugin */
+/**
+ * The `crossvault` method channel on Android. See `CrossvaultChannel` in
+ * crossvault_platform_interface for the contract and STORAGE_LAYOUT.md for
+ * the files and keys.
+ *
+ * Calls are parsed on the main thread, run on the store's own background
+ * thread (one per `sharedPreferencesName`, shared by every engine in the
+ * process) and answered on the main thread.
+ */
 class CrossvaultAndroidPlugin : FlutterPlugin, MethodCallHandler {
-    private lateinit var channel: MethodChannel
+    private var channel: MethodChannel? = null
     private lateinit var context: Context
-    private var encryptedPreferences: SharedPreferences? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    companion object {
-        private const val DEFAULT_PREFS_NAME = "crossvault_secure_storage"
-    }
-
-    override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
-        context = flutterPluginBinding.applicationContext
-        channel = MethodChannel(flutterPluginBinding.binaryMessenger, "crossvault")
-        channel.setMethodCallHandler(this)
-    }
-
-    override fun onMethodCall(call: MethodCall, result: Result) {
-        try {
-            when (call.method) {
-                "existsKey" -> {
-                    val key = call.argument<String>("key")
-                    if (key == null) {
-                        result.error("INVALID_ARGUMENT", "Key is required", null)
-                        return
-                    }
-                    val prefsName = call.argument<String>("sharedPreferencesName") ?: DEFAULT_PREFS_NAME
-                    val prefs = getEncryptedPreferences(prefsName, call.argument("resetOnError") ?: true)
-                    result.success(prefs?.contains(key) ?: false)
-                }
-                "getValue" -> {
-                    val key = call.argument<String>("key")
-                    if (key == null) {
-                        result.error("INVALID_ARGUMENT", "Key is required", null)
-                        return
-                    }
-                    val prefsName = call.argument<String>("sharedPreferencesName") ?: DEFAULT_PREFS_NAME
-                    val prefs = getEncryptedPreferences(prefsName, call.argument("resetOnError") ?: true)
-                    val value = prefs?.getString(key, null)
-                    result.success(value)
-                }
-                "setValue" -> {
-                    val key = call.argument<String>("key")
-                    val value = call.argument<String>("value")
-                    if (key == null || value == null) {
-                        result.error("INVALID_ARGUMENT", "Key and value are required", null)
-                        return
-                    }
-                    val prefsName = call.argument<String>("sharedPreferencesName") ?: DEFAULT_PREFS_NAME
-                    val prefs = getEncryptedPreferences(prefsName, call.argument("resetOnError") ?: true)
-                    prefs?.edit()?.putString(key, value)?.apply()
-                    result.success(null)
-                }
-                "deleteValue" -> {
-                    val key = call.argument<String>("key")
-                    if (key == null) {
-                        result.error("INVALID_ARGUMENT", "Key is required", null)
-                        return
-                    }
-                    val prefsName = call.argument<String>("sharedPreferencesName") ?: DEFAULT_PREFS_NAME
-                    val prefs = getEncryptedPreferences(prefsName, call.argument("resetOnError") ?: true)
-                    prefs?.edit()?.remove(key)?.apply()
-                    result.success(null)
-                }
-                "deleteAll" -> {
-                    val prefsName = call.argument<String>("sharedPreferencesName") ?: DEFAULT_PREFS_NAME
-                    val prefs = getEncryptedPreferences(prefsName, call.argument("resetOnError") ?: true)
-                    prefs?.edit()?.clear()?.apply()
-                    result.success(null)
-                }
-                else -> {
-                    result.notImplemented()
-                }
-            }
-        } catch (e: Exception) {
-            result.error("STORAGE_ERROR", e.message, e.toString())
-        }
-    }
-
-    /**
-     * Gets or creates EncryptedSharedPreferences instance.
-     *
-     * Uses Android Keystore for key management and AES256-GCM for encryption.
-     * Keys are stored in Android Keystore, which provides hardware-backed security on supported devices.
-     *
-     * @param prefsName The name of the SharedPreferences file
-     * @param resetOnError Whether to reset storage if decryption fails (e.g., after device security changes)
-     * @return EncryptedSharedPreferences instance or null if creation fails
-     */
-    private fun getEncryptedPreferences(prefsName: String, resetOnError: Boolean): SharedPreferences? {
-        try {
-            if (encryptedPreferences == null) {
-                // Create or retrieve the Master Key for encryption
-                // This key is stored in Android Keystore
-                val masterKey = MasterKey.Builder(context)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build()
-
-                // Create EncryptedSharedPreferences
-                encryptedPreferences = EncryptedSharedPreferences.create(
-                    context,
-                    prefsName,
-                    masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-                )
-            }
-            return encryptedPreferences
-        } catch (e: GeneralSecurityException) {
-            // Security exception - possibly key was invalidated
-            if (resetOnError) {
-                return resetAndRecreate(prefsName)
-            }
-            throw e
-        } catch (e: IOException) {
-            // IO exception - possibly corrupted data
-            if (resetOnError) {
-                return resetAndRecreate(prefsName)
-            }
-            throw e
-        }
-    }
-
-    /**
-     * Resets the encrypted storage and recreates it.
-     *
-     * This is called when decryption fails, which can happen when:
-     * - Device security settings changed (lock screen removed/added)
-     * - App data was corrupted
-     * - Key was invalidated by the system
-     */
-    private fun resetAndRecreate(prefsName: String): SharedPreferences? {
-        try {
-            // Delete the old encrypted file
-            context.deleteSharedPreferences(prefsName)
-            encryptedPreferences = null
-
-            // Recreate
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-
-            encryptedPreferences = EncryptedSharedPreferences.create(
-                context,
-                prefsName,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-
-            return encryptedPreferences
-        } catch (e: Exception) {
-            // If recreation also fails, return null
-            return null
+    override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        context = binding.applicationContext
+        channel = MethodChannel(binding.binaryMessenger, CHANNEL).also {
+            it.setMethodCallHandler(this)
         }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        channel.setMethodCallHandler(null)
-        encryptedPreferences = null
+        channel?.setMethodCallHandler(null)
+        channel = null
+    }
+
+    override fun onMethodCall(call: MethodCall, result: Result) {
+        if (call.method !in METHODS) {
+            result.notImplemented()
+            return
+        }
+        val request = try {
+            Request.parse(call)
+        } catch (e: CrossvaultError) {
+            reply(result, e)
+            return
+        }
+        val holder = StoreRegistry.get(context, request.storeName)
+        try {
+            holder.executor.execute {
+                val outcome: Any? = try {
+                    Success(run(holder, call.method, request))
+                } catch (e: CrossvaultError) {
+                    e
+                } catch (e: Throwable) {
+                    ErrorMapper.map(e, call.method)
+                }
+                mainHandler.post {
+                    when (outcome) {
+                        is Success -> result.success(outcome.value)
+                        is CrossvaultError -> reply(result, outcome)
+                    }
+                }
+            }
+        } catch (e: RejectedExecutionException) {
+            reply(result, ErrorMapper.map(e, call.method))
+        }
+    }
+
+    private class Success(val value: Any?)
+
+    private fun run(holder: StoreHolder, method: String, request: Request): Any? {
+        val store = holder.store(request.backend)
+        val options = request.options
+        return when (method) {
+            EXISTS_KEY -> store.exists(request.requireKey(), options)
+            GET_VALUE -> store.get(request.requireKey(), options)
+            SET_VALUE -> store.set(request.requireKey(), request.requireValue(), options).let { null }
+            DELETE_VALUE -> store.delete(request.requireKey(), options).let { null }
+            READ_ALL -> HashMap(store.readAll(request.keyPrefix, options))
+            DELETE_ALL -> store.deleteAll(request.keyPrefix, options).let { null }
+            else -> throw CrossvaultError(ErrorCode.UNKNOWN, "Unexpected method $method")
+        }
+    }
+
+    private fun reply(result: Result, error: CrossvaultError) {
+        result.error(error.code, error.message, error.details())
+    }
+
+    /** The parsed arguments of one call. */
+    private class Request(
+        val key: String?,
+        val value: String?,
+        val keyPrefix: String?,
+        val storeName: String,
+        val backend: String,
+        val options: CallOptions,
+    ) {
+        fun requireKey(): String = key ?: throw CrossvaultError.invalidArgument("\"key\" is required.")
+        fun requireValue(): String =
+            value ?: throw CrossvaultError.invalidArgument("\"value\" is required.")
+
+        companion object {
+            private val VALID_NAME = Regex("^[A-Za-z0-9._-]+$")
+
+            fun parse(call: MethodCall): Request {
+                val key = stringArg(call, ARG_KEY)
+                if (key != null && key.isEmpty()) {
+                    throw CrossvaultError.invalidArgument("\"key\" must not be empty.")
+                }
+                val name = stringArg(call, ARG_SHARED_PREFERENCES_NAME) ?: DEFAULT_STORE_NAME
+                if (!VALID_NAME.matches(name)) {
+                    throw CrossvaultError.invalidArgument(
+                        "sharedPreferencesName \"$name\" must use only letters, digits, \".\", \"_\" and \"-\".",
+                    )
+                }
+                return Request(
+                    key = key,
+                    value = stringArg(call, ARG_VALUE),
+                    keyPrefix = stringArg(call, ARG_KEY_PREFIX),
+                    storeName = name,
+                    backend = stringArg(call, ARG_BACKEND) ?: StoreHolder.BACKEND_KEYSTORE,
+                    options = CallOptions(
+                        resetOnError = boolArg(call, ARG_RESET_ON_ERROR) ?: false,
+                        migrateFromEncryptedSharedPreferences =
+                            boolArg(call, ARG_MIGRATE_FROM_ESP) ?: true,
+                    ),
+                )
+            }
+
+            private fun stringArg(call: MethodCall, name: String): String? {
+                val value = call.argument<Any?>(name) ?: return null
+                return value as? String
+                    ?: throw CrossvaultError.invalidArgument("\"$name\" must be a String.")
+            }
+
+            private fun boolArg(call: MethodCall, name: String): Boolean? {
+                val value = call.argument<Any?>(name) ?: return null
+                return value as? Boolean
+                    ?: throw CrossvaultError.invalidArgument("\"$name\" must be a bool.")
+            }
+        }
+    }
+
+    private companion object {
+        const val CHANNEL = "crossvault"
+
+        const val EXISTS_KEY = "existsKey"
+        const val GET_VALUE = "getValue"
+        const val SET_VALUE = "setValue"
+        const val DELETE_VALUE = "deleteValue"
+        const val READ_ALL = "readAll"
+        const val DELETE_ALL = "deleteAll"
+        val METHODS = setOf(EXISTS_KEY, GET_VALUE, SET_VALUE, DELETE_VALUE, READ_ALL, DELETE_ALL)
+
+        const val ARG_KEY = "key"
+        const val ARG_VALUE = "value"
+        const val ARG_KEY_PREFIX = "keyPrefix"
+        const val ARG_SHARED_PREFERENCES_NAME = "sharedPreferencesName"
+        const val ARG_RESET_ON_ERROR = "resetOnError"
+        const val ARG_BACKEND = "backend"
+        const val ARG_MIGRATE_FROM_ESP = "migrateFromEncryptedSharedPreferences"
+
+        const val DEFAULT_STORE_NAME = "crossvault_secure_storage"
     }
 }

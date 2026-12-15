@@ -79,6 +79,10 @@ Per store (`sharedPreferencesName`, default `crossvault_secure_storage`):
 | Plaintext | the value as UTF-8 |
 
 The first byte is the format version (`0x01`). Writes use `commit()`.
+The key is created on the first write to an empty store. `deleteAll()`
+without a prefix also deletes the Keystore key (and the legacy file); a
+store that has entries but no key is reported as `keyInvalidated` and never
+gets a new key until it is emptied.
 
 Key names are stored in clear text in the data file. Do not put personal
 data in keys.

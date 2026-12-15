@@ -40,7 +40,7 @@ The macOS app features:
 flutter run -d android
 ```
 
-**Note:** Auto Backup is pre-configured in this example app. See [Android Auto Backup Setup Guide](android/SETUP_AUTO_BACKUP.md) for details on how to configure it in your own app.
+**Note:** This example excludes the crossvault files from Auto Backup and device transfer (`android/app/src/main/res/xml/`). Do the same in your app; see [ANDROID_SETUP_QUICK.md](../ANDROID_SETUP_QUICK.md).
 
 ### Windows
 ```bash

@@ -4,8 +4,26 @@
   now extends `MethodChannelCrossvault`, sends every option with its
   default and reports errors as `CrossvaultException`.
 * Full MIT license text (#13).
-
-<!-- Native changes for #2, #3, #4, #5 are added with the native work. -->
+* **Breaking:** uses the data-protection keychain
+  (`useDataProtectionKeychain: true`); the app must be signed with a team.
+  Unsigned builds get `missingEntitlement` (#4, #5).
+* Items written by 1.x are moved from the file keychain on first read
+  (`migrateFromFileKeychain: true`): copied, read back, then deleted (#4).
+* **Breaking:** items are written with the configured `accessibility`
+  (default `afterFirstUnlockThisDeviceOnly`) and `synchronizable` (default
+  `false`), on add and on update (#2).
+* `service` option; read flutter_secure_storage items with
+  `service: 'flutter_secure_storage_service'` (#3).
+* `readAll` and `deleteAll` with a key prefix (#11).
+* A write over a synchronizable item, or one hit by `errSecDuplicateItem`,
+  replaces it instead of failing (#5).
+* Keychain statuses map to `CrossvaultErrorCode` with `nativeStatus`;
+  `existsKey` throws `deviceLocked` instead of returning `false` (#2, #14).
+* Keychain calls run on one serial background queue, not the main thread
+  (#15).
+* Requires macOS 10.15.
+* README: signing, entitlements and unsigned debug builds (#5).
+* Removed the Secure Enclave and iCloud sync claims (#2).
 
 ## 1.0.0
 

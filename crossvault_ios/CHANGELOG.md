@@ -4,8 +4,21 @@
   now extends `MethodChannelCrossvault`, sends every option with its
   default and reports errors as `CrossvaultException`.
 * Full MIT license text (#13).
-
-<!-- Native changes for #2, #3 are added with the native work. -->
+* **Breaking:** items are written with the configured `accessibility`
+  (default `afterFirstUnlockThisDeviceOnly`) and `synchronizable` (default
+  `false`), on add and on update. 1.x always wrote `afterFirstUnlock` (#2).
+* `service` option; read flutter_secure_storage items with
+  `service: 'flutter_secure_storage_service'` (#3).
+* `readAll` and `deleteAll` with a key prefix (#11).
+* Reads, updates and deletes match items whatever their sync flag; a write
+  over a synchronizable item, or one hit by `errSecDuplicateItem`, replaces
+  it instead of failing (#2, #5).
+* Keychain statuses map to `CrossvaultErrorCode` with `nativeStatus`;
+  `existsKey` throws `deviceLocked` on a locked device instead of returning
+  `false` (#2, #14).
+* Keychain calls run on one serial background queue, not the main thread
+  (#15).
+* Removed the Secure Enclave and iCloud sync claims (#2).
 
 ## 1.0.0
 

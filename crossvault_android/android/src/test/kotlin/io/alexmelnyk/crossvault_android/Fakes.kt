@@ -8,7 +8,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** In-memory SharedPreferences with a switch to make commit() fail. */
-class FakePrefs : SharedPreferences {
+internal class FakePrefs : SharedPreferences {
     val data = LinkedHashMap<String, Any?>()
     var failCommits = false
     var commits = 0
@@ -62,7 +62,7 @@ class FakePrefs : SharedPreferences {
 }
 
 /** Software AES-256-GCM with the same contract as [KeystoreCipher]. */
-class FakeCipher : ValueCipher {
+internal class FakeCipher : ValueCipher {
     var key: SecretKey? = null
     var failWith: Exception? = null
     var created = 0
@@ -101,7 +101,7 @@ class FakeCipher : ValueCipher {
 }
 
 /** A 1.x file with plain entries, or one that cannot be decrypted. */
-class FakeLegacy(entries: Map<String, String>? = null) : LegacySource {
+internal class FakeLegacy(entries: Map<String, String>? = null) : LegacySource {
     var file: MutableMap<String, String>? = entries?.toMutableMap()
     var readError: CrossvaultError? = null
     var reads = 0

@@ -1,259 +1,186 @@
+/// Secure storage for Flutter on iOS, macOS, Android and Windows.
+library;
+
+import 'dart:async';
+
+import 'package:crossvault/src/operation_queue.dart';
 import 'package:crossvault_platform_interface/crossvault_platform_interface.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
-// Re-export options for convenience
 export 'package:crossvault_platform_interface/crossvault_platform_interface.dart'
     show
-        CrossvaultOptions,
-        CrossvaultConfig,
-        IOSOptions,
-        MacOSOptions,
         AndroidOptions,
-        WindowsOptions,
+        AndroidStorageBackend,
+        CrossvaultConfig,
+        CrossvaultErrorCode,
+        CrossvaultException,
+        CrossvaultOptions,
         IOSAccessibility,
+        IOSOptions,
         MacOSAccessibility,
-        WindowsPersist;
+        MacOSOptions,
+        WindowsOptions,
+        WindowsPersist,
+        WindowsStorageBackend;
 
-/// The main Crossvault plugin class.
+/// Secure key-value storage backed by the platform's key store.
 ///
-/// This provides a unified API for secure vault operations across
-/// Android, iOS, macOS, and Windows platforms.
+/// | Platform | Storage |
+/// |---|---|
+/// | iOS | Keychain generic passwords |
+/// | macOS | Data-protection Keychain generic passwords |
+/// | Android | AES-256-GCM, key in Android Keystore |
+/// | Windows | DPAPI-encrypted files in `%LOCALAPPDATA%` |
 ///
-/// Example usage:
+/// Defaults keep every value on the device: no iCloud sync, `ThisDeviceOnly`
+/// Keychain classes, no Android backup, no roaming on Windows.
+///
+/// ## Guarantees
+///
+/// * Every method throws only [CrossvaultException].
+/// * [getValue] returns `null` only when the key does not exist; a value
+///   that exists but cannot be read throws.
+/// * Calls from all [Crossvault] instances in an isolate run one at a time,
+///   in the order they were made. The native side also serializes calls
+///   from other isolates and engines in the process.
+///
 /// ```dart
-/// // Initialize with global configuration (optional)
 /// await Crossvault.init(
-///   options: IOSOptions(
-///     accessGroup: 'io.alexmelnyk.crossvault.shared',
-///     synchronizable: true,
+///   config: const CrossvaultConfig(
+///     android: AndroidOptions(sharedPreferencesName: 'my_app'),
 ///   ),
 /// );
 ///
-/// final crossvault = Crossvault();
-///
-/// // Store a value (uses global config)
-/// await crossvault.setValue('api_token', 'secret_value');
-///
-/// // Override global config for specific call
-/// await crossvault.setValue(
-///   'temp_token',
-///   'temp_value',
-///   options: IOSOptions(synchronizable: false),
-/// );
-///
-/// // Retrieve a value
-/// final value = await crossvault.getValue('api_token');
-///
-/// // Check if a key exists
-/// final exists = await crossvault.existsKey('api_token');
-///
-/// // Delete a value
-/// await crossvault.deleteValue('api_token');
+/// final vault = Crossvault();
+/// await vault.setValue('db_passphrase', passphrase);
+/// final value = await vault.getValue('db_passphrase');
+/// final account = await vault.readAll(prefix: 'account:42:');
+/// await vault.deleteAll(prefix: 'account:42:');
 /// ```
 class Crossvault {
-  /// Global configuration for all Crossvault operations.
+  /// Creates a handle to the store. All handles share the global
+  /// configuration and the operation queue.
+  Crossvault();
+
   static CrossvaultConfig? _globalConfig;
 
-  /// Initializes Crossvault with global configuration.
+  static OperationQueue _queue = OperationQueue();
+
+  /// The queue all calls go through. Visible for tests.
+  @visibleForTesting
+  static OperationQueue get queue => _queue;
+
+  /// Sets the configuration used by every call.
   ///
-  /// This configuration will be used for all operations unless overridden
-  /// in individual method calls.
-  ///
-  /// [config] Configuration with options for all platforms.
-  ///
-  /// Example:
-  /// ```dart
-  /// await Crossvault.init(
-  ///   config: CrossvaultConfig(
-  ///     ios: IOSOptions(
-  ///       accessGroup: 'io.alexmelnyk.crossvault.shared',
-  ///       synchronizable: true,
-  ///     ),
-  ///     android: AndroidOptions(
-  ///       sharedPreferencesName: 'my_secure_prefs',
-  ///       resetOnError: true,
-  ///     ),
-  ///   ),
-  /// );
-  /// ```
+  /// Options passed to a single call are merged over it field by field.
   static Future<void> init({CrossvaultConfig? config}) async {
     _globalConfig = config;
   }
 
-  /// Resets the global configuration.
+  /// Clears the global configuration and starts a new operation queue.
   static void reset() {
     _globalConfig = null;
+    _queue = OperationQueue();
   }
 
-  /// Gets the appropriate platform options from config.
-  CrossvaultOptions? _getPlatformOptions() {
-    if (_globalConfig == null) {
-      return null;
-    }
+  /// The current global configuration.
+  static CrossvaultConfig? get config => _globalConfig;
 
-    // Return platform-specific options from config
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      return _globalConfig!.ios;
-    } else if (defaultTargetPlatform == TargetPlatform.macOS) {
-      return _globalConfig!.macos;
-    } else if (defaultTargetPlatform == TargetPlatform.android) {
-      return _globalConfig!.android;
-    } else if (defaultTargetPlatform == TargetPlatform.windows) {
-      return _globalConfig!.windows;
-    }
-
-    return null;
+  CrossvaultOptions? _resolveOptions(CrossvaultConfig? callConfig) {
+    final merged = (_globalConfig ?? const CrossvaultConfig()).merge(
+      callConfig,
+    );
+    return merged.optionsFor(defaultTargetPlatform);
   }
 
-  /// Merges global config with method-specific config.
-  ///
-  /// Method-specific config takes precedence over global config.
-  CrossvaultOptions? _mergeConfigs(CrossvaultConfig? methodConfig) {
-    // Get platform-specific options from global config
-    final globalOptions = _getPlatformOptions();
-
-    // Get platform-specific options from method config
-    CrossvaultOptions? methodOptions;
-    if (methodConfig != null) {
-      if (defaultTargetPlatform == TargetPlatform.iOS) {
-        methodOptions = methodConfig.ios;
-      } else if (defaultTargetPlatform == TargetPlatform.macOS) {
-        methodOptions = methodConfig.macos;
-      } else if (defaultTargetPlatform == TargetPlatform.android) {
-        methodOptions = methodConfig.android;
-      } else if (defaultTargetPlatform == TargetPlatform.windows) {
-        methodOptions = methodConfig.windows;
+  Future<T> _run<T>(Future<T> Function(CrossvaultPlatform platform) body) {
+    return _queue.run(() async {
+      try {
+        return await body(CrossvaultPlatform.instance);
+      } on CrossvaultException {
+        rethrow;
+      } on PlatformException catch (e, stackTrace) {
+        Error.throwWithStackTrace(
+          CrossvaultException.fromPlatformException(e),
+          stackTrace,
+        );
+      } on MissingPluginException catch (e, stackTrace) {
+        Error.throwWithStackTrace(
+          CrossvaultException.fromMissingPlugin(e),
+          stackTrace,
+        );
+      } on UnimplementedError catch (e, stackTrace) {
+        Error.throwWithStackTrace(
+          CrossvaultException(
+            CrossvaultErrorCode.unsupported,
+            message: e.message,
+          ),
+          stackTrace,
+        );
+      } on Exception catch (e, stackTrace) {
+        Error.throwWithStackTrace(
+          CrossvaultException(CrossvaultErrorCode.unknown, message: '$e'),
+          stackTrace,
+        );
       }
-    }
-
-    // Merge: globalOptions < methodOptions
-    if (globalOptions == null) {
-      return methodOptions;
-    } else if (methodOptions == null) {
-      return globalOptions;
-    }
-
-    return globalOptions.merge(methodOptions);
+    });
   }
 
-  /// Checks if a key exists in the secure storage.
+  /// Whether a value is stored under [key].
   ///
-  /// Returns `true` if the key exists, `false` otherwise.
-  ///
-  /// [key] The key to check for existence.
-  /// [config] Platform-specific configuration.
-  ///
-  /// Example:
-  /// ```dart
-  /// final exists = await crossvault.existsKey('api_token');
-  /// if (exists) {
-  ///   print('Token exists');
-  /// }
-  /// ```
-  ///
-  /// Example with config override:
-  /// ```dart
-  /// final exists = await crossvault.existsKey(
-  ///   'api_token',
-  ///   config: CrossvaultConfig(
-  ///     ios: IOSOptions(
-  ///       accessGroup: 'io.alexmelnyk.crossvault.shared',
-  ///     ),
-  ///   ),
-  /// );
-  /// ```
+  /// Returns `false` only when the key does not exist. A key that exists but
+  /// cannot be read right now (for example [CrossvaultErrorCode.deviceLocked])
+  /// throws.
   Future<bool> existsKey(String key, {CrossvaultConfig? config}) {
-    return CrossvaultPlatform.instance.existsKey(
-      key,
-      options: _mergeConfigs(config),
-    );
+    final options = _resolveOptions(config);
+    return _run((p) => p.existsKey(key, options: options));
   }
 
-  /// Retrieves a value from the secure storage.
+  /// The value stored under [key], or `null` if there is none.
   ///
-  /// Returns the value associated with the key, or `null` if not found.
-  ///
-  /// [key] The key to retrieve the value for.
-  /// [config] Platform-specific configuration.
-  ///
-  /// Example:
-  /// ```dart
-  /// final token = await crossvault.getValue('api_token');
-  /// if (token != null) {
-  ///   print('Token: $token');
-  /// }
-  /// ```
+  /// Throws [CrossvaultException] when the value exists but cannot be read;
+  /// never returns `null` in that case.
   Future<String?> getValue(String key, {CrossvaultConfig? config}) {
-    return CrossvaultPlatform.instance.getValue(
-      key,
-      options: _mergeConfigs(config),
-    );
+    final options = _resolveOptions(config);
+    return _run((p) => p.getValue(key, options: options));
   }
 
-  /// Stores a value in the secure storage.
+  /// Stores [value] under [key], replacing any existing value.
   ///
-  /// [key] The key to store the value under.
-  /// [value] The value to store.
-  /// [config] Platform-specific configuration.
-  ///
-  /// Example:
-  /// ```dart
-  /// await crossvault.setValue('api_token', 'secret_value');
-  /// ```
-  ///
-  /// Example with config override:
-  /// ```dart
-  /// await crossvault.setValue(
-  ///   'api_token',
-  ///   'secret_value',
-  ///   config: CrossvaultConfig(
-  ///     ios: IOSOptions(
-  ///       accessGroup: 'io.alexmelnyk.crossvault.shared',
-  ///       synchronizable: true,
-  ///     ),
-  ///     android: AndroidOptions(
-  ///       sharedPreferencesName: 'my_secure_prefs',
-  ///     ),
-  ///   ),
-  /// );
-  /// ```
+  /// Completes after the value is durably stored. The empty string is a
+  /// valid value.
   Future<void> setValue(String key, String value, {CrossvaultConfig? config}) {
-    return CrossvaultPlatform.instance.setValue(
-      key,
-      value,
-      options: _mergeConfigs(config),
-    );
+    final options = _resolveOptions(config);
+    return _run((p) => p.setValue(key, value, options: options));
   }
 
-  /// Deletes a value from the secure storage.
-  ///
-  /// [key] The key to delete.
-  /// [config] Platform-specific configuration.
-  ///
-  /// Example:
-  /// ```dart
-  /// await crossvault.deleteValue('api_token');
-  /// ```
+  /// Deletes the value stored under [key]. Succeeds if there is none.
   Future<void> deleteValue(String key, {CrossvaultConfig? config}) {
-    return CrossvaultPlatform.instance.deleteValue(
-      key,
-      options: _mergeConfigs(config),
-    );
+    final options = _resolveOptions(config);
+    return _run((p) => p.deleteValue(key, options: options));
   }
 
-  /// Deletes all values from the secure storage.
+  /// Every value of the store whose key starts with [prefix], or every
+  /// value when [prefix] is `null`.
   ///
-  /// [config] Platform-specific configuration.
+  /// If any matching value cannot be read, throws [CrossvaultException]
+  /// with [CrossvaultException.unreadableKeys]; nothing is dropped silently.
+  Future<Map<String, String>> readAll({
+    String? prefix,
+    CrossvaultConfig? config,
+  }) {
+    final options = _resolveOptions(config);
+    return _run((p) => p.readAll(prefix: prefix, options: options));
+  }
+
+  /// Deletes every value of the store whose key starts with [prefix], or
+  /// every value of the store when [prefix] is `null`.
   ///
-  /// **Warning**: This will delete all stored values. Use with caution.
-  ///
-  /// Example:
-  /// ```dart
-  /// await crossvault.deleteAll();
-  /// ```
-  Future<void> deleteAll({CrossvaultConfig? config}) {
-    return CrossvaultPlatform.instance.deleteAll(
-      options: _mergeConfigs(config),
-    );
+  /// Only the configured store is affected (iOS/macOS service and access
+  /// group, Android store name, Windows namespace).
+  Future<void> deleteAll({String? prefix, CrossvaultConfig? config}) {
+    final options = _resolveOptions(config);
+    return _run((p) => p.deleteAll(prefix: prefix, options: options));
   }
 }

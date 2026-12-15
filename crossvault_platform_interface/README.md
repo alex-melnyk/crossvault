@@ -1,26 +1,61 @@
 # crossvault_platform_interface
 
-A common platform interface for the [`crossvault`][1] plugin.
+The common platform interface for the [`crossvault`][1] plugin: the API that
+every platform implementation provides, the option classes, the typed
+errors, and the method-channel contract.
 
-This interface allows platform-specific implementations of the `crossvault`
-plugin, as well as the plugin itself, to ensure they are supporting the
-same interface.
+App code should depend on `crossvault`, not on this package.
 
-## Usage
+## Implementing a platform
 
-To implement a new platform-specific implementation of `crossvault`, extend
-[`CrossvaultPlatform`][2] with an implementation that performs the
-platform-specific behavior, and when you register your plugin, set the default
-`CrossvaultPlatform` by calling
-`CrossvaultPlatform.instance = MyCrossvaultPlatform()`.
+Extend [`MethodChannelCrossvault`][3] and return your platform's options
+type from `resolveOptions`:
 
-## Note on breaking changes
+```dart
+class CrossvaultMyPlatform extends MethodChannelCrossvault {
+  static void registerWith() {
+    CrossvaultPlatform.instance = CrossvaultMyPlatform();
+  }
 
-Strongly prefer non-breaking changes (such as adding a method to the interface)
-over breaking changes for this package.
+  @override
+  MyOptions resolveOptions(CrossvaultOptions? options) =>
+      options is MyOptions ? options : const MyOptions();
+}
+```
 
-See https://flutter.dev/go/platform-interface-breaking-changes for a discussion
-on why a less-clean interface is preferable to a breaking change.
+`MethodChannelCrossvault` validates arguments, sends every option with its
+default filled in, and turns every `PlatformException` into a
+`CrossvaultException`. A non-method-channel implementation extends
+[`CrossvaultPlatform`][2] directly and must follow the same contract.
+
+## Contract
+
+- Methods: `existsKey`, `getValue`, `setValue`, `deleteValue`,
+  `readAll({prefix})`, `deleteAll({prefix})`.
+- Channel name, method names, argument keys and error detail keys:
+  [`CrossvaultChannel`][4].
+- Error codes the native side must send: [`CrossvaultErrorCode`][5] (the
+  wire string is the enum name, for example `deviceLocked`).
+- Semantics (missing vs unreadable, durability, prefix matching, store
+  isolation, concurrency): the class documentation of
+  [`CrossvaultPlatform`][2].
+- On-disk layout: [STORAGE_LAYOUT.md][6].
+
+## Testing
+
+`package:crossvault_platform_interface/testing.dart` provides
+`FakeCrossvaultPlatform`, an in-memory implementation that follows the
+contract, records calls, and can inject errors and delays.
+
+## Breaking changes
+
+Strongly prefer non-breaking changes (such as adding a method with a default
+implementation) over breaking changes for this package. See
+https://flutter.dev/go/platform-interface-breaking-changes.
 
 [1]: ../crossvault
 [2]: lib/src/crossvault_platform.dart
+[3]: lib/src/method_channel_crossvault.dart
+[4]: lib/src/channel_contract.dart
+[5]: lib/src/crossvault_exception.dart
+[6]: ../crossvault/STORAGE_LAYOUT.md

@@ -1,6 +1,6 @@
 name: crossvault_ios
-description: iOS implementation of crossvault plugin using Keychain with iCloud sync support. Provides hardware-backed security via Secure Enclave.
-version: 1.0.0
+description: "iOS implementation of crossvault: values stored as Keychain generic passwords, device-only by default."
+version: 2.0.0
 homepage: https://github.com/alex-melnyk/crossvault
 repository: https://github.com/alex-melnyk/crossvault/tree/main/crossvault_ios
 issue_tracker: https://github.com/alex-melnyk/crossvault/issues
@@ -9,12 +9,12 @@ topics:
   - ios
   - keychain
   - security
-  - icloud
-  - secure-enclave
+  - encryption
+  - secure-storage
 
 environment:
   sdk: ^3.6.0
-  flutter: '>=3.3.0'
+  flutter: '>=3.27.0'
 
 flutter:
   plugin:
@@ -27,7 +27,7 @@ flutter:
 dependencies:
   flutter:
     sdk: flutter
-  crossvault_platform_interface: ^1.0.0
+  crossvault_platform_interface: ^2.0.0
 
 dev_dependencies:
   flutter_test:

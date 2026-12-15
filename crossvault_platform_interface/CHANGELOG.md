@@ -1,3 +1,32 @@
+## 2.0.0
+
+* **Breaking:** `CrossvaultPlatform.deleteAll` takes `prefix`; new
+  `readAll({prefix})` (#11).
+* **Breaking:** `CrossvaultException` and `CrossvaultErrorCode`; the method
+  channel implementation maps every `PlatformException` (including the 1.x
+  codes) and `MissingPluginException` (#14).
+* `CrossvaultChannel` documents the method-channel contract: channel name,
+  methods, argument keys and error detail keys.
+* `MethodChannelCrossvault` validates arguments, sends every option with
+  its default, and has `resolveOptions` for platform packages.
+* **Breaking:** option fields that are not set read as defaults and merge
+  field by field; `CrossvaultOptions` gains `toChannelArguments` and
+  `validate`.
+* `IOSOptions` / `MacOSOptions`: `service` (#3); default accessibility
+  `afterFirstUnlockThisDeviceOnly`, new `whenPasscodeSetThisDeviceOnly`,
+  `always*` deprecated; `synchronizable` with a `ThisDeviceOnly` class is
+  rejected (#2). macOS: `useDataProtectionKeychain` and
+  `migrateFromFileKeychain` (#4).
+* `AndroidOptions`: `resetOnError` defaults to `false` (#6); `backend`
+  (`AndroidStorageBackend`) and `migrateFromEncryptedSharedPreferences` (#8).
+* `WindowsOptions`: `backend` (`WindowsStorageBackend`),
+  `migrateFromCredentialManager`, `storageDirectory` (#9);
+  `WindowsPersist.enterprise` deprecated and rejected; the namespace is sent
+  as `namespace` on the channel.
+* `package:crossvault_platform_interface/testing.dart`:
+  `FakeCrossvaultPlatform` for tests.
+* Full MIT license text (#13).
+
 ## 1.0.0
 
 * 🎉 Initial stable release

@@ -1,35 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Backup rules for Crossvault Example App.
-  
-  This configuration enables Auto Backup for encrypted data stored by Crossvault.
-  
-  Auto Backup features:
-  - Automatic backup to Google Drive (up to 25MB per app)
-  - Encrypted in transit and at rest
-  - Restored automatically when app is reinstalled
-  - Requires user to be signed in with Google account
-  
-  Learn more: https://developer.android.com/guide/topics/data/autobackup
+  Auto Backup rules for Android 11 and lower.
+
+  crossvault files are excluded: Keystore keys are never backed up, so a
+  restored file could never be decrypted, and secrets must not leave the
+  device. Exclude both files of every store the app uses:
+  <sharedPreferencesName>_v2.xml (current) and <sharedPreferencesName>.xml
+  (1.x, until migrated). The integration tests use crossvault_it_* stores.
 -->
 <full-backup-content>
-    <!-- 
-      Include Crossvault encrypted SharedPreferences for backup.
-      This allows data to be restored after app reinstall.
-    -->
-    <include domain="sharedpref" path="crossvault_secure_storage.xml"/>
-    
-    <!-- 
-      Exclude the master key file.
-      The master key is stored in Android Keystore and will be regenerated
-      automatically when the app is restored.
-    -->
-    <exclude domain="sharedpref" path="_androidx_security_master_key_"/>
-    
-    <!-- 
-      Exclude any cache or temporary files.
-      These should not be backed up as they can be regenerated.
-    -->
-    <exclude domain="file" path="cache/"/>
-    <exclude domain="file" path="code_cache/"/>
+    <exclude domain="sharedpref" path="crossvault_secure_storage_v2.xml"/>
+    <exclude domain="sharedpref" path="crossvault_secure_storage.xml"/>
 </full-backup-content>

@@ -19,7 +19,7 @@ A comprehensive demo application showcasing all features of the Crossvault plugi
 flutter run -d ios
 ```
 
-**Note:** For iCloud Keychain sync between devices, see [iOS iCloud Sync Setup Guide](ios/SETUP_ICLOUD_SYNC.md).
+**Note:** Items stay on the device by default. For access groups and opt-in iCloud Keychain sync, see the [iOS and macOS quick setup](../IOS_MACOS_SETUP_QUICK.md).
 
 ### macOS (Modern Frameless Window)
 ```bash
@@ -33,14 +33,14 @@ The macOS app features:
 - 🎯 Centered on launch
 - 🖱️ Draggable by background
 
-**Note:** For iCloud Keychain sync between devices, see [macOS iCloud Sync Setup Guide](macos/SETUP_ICLOUD_SYNC.md).
+**Note:** The data-protection keychain needs a signed build: pick a team in Xcode, or see the [macOS signing notes](../../crossvault_macos/README.md#signing-and-entitlements).
 
 ### Android
 ```bash
 flutter run -d android
 ```
 
-**Note:** Auto Backup is pre-configured in this example app. See [Android Auto Backup Setup Guide](android/SETUP_AUTO_BACKUP.md) for details on how to configure it in your own app.
+**Note:** This example excludes the crossvault files from Auto Backup and device transfer (`android/app/src/main/res/xml/`). Do the same in your app; see [ANDROID_SETUP_QUICK.md](../ANDROID_SETUP_QUICK.md).
 
 ### Windows
 ```bash
@@ -57,12 +57,12 @@ flutter run -d windows
 
 ### Shared Mode (Platform-Specific)
 
-#### iOS/macOS - iCloud Keychain Sync
-1. Switch to "Shared" mode
-2. **Important**: Configure iCloud capability first (see setup guides)
+#### iOS/macOS - Keychain Access Group
+1. Configure Keychain Sharing first (see below)
+2. Switch to "Shared" mode
 3. Enter a key and value
 4. Click "Set Value"
-5. Data syncs in real-time to all devices with same Apple ID
+5. The item is stored in the shared access group and stays on the device (no iCloud sync unless `synchronizable: true`)
 
 #### Android - Auto Backup
 1. Switch to "Shared" mode
@@ -135,9 +135,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   
   await Crossvault.init(
-    options: IOSOptions(
-      accessGroup: 'io.alexmelnyk.crossvault.shared',
-      synchronizable: true,
+    config: const CrossvaultConfig(
+      ios: IOSOptions(accessGroup: 'ABCDE12345.io.alexmelnyk.crossvault.shared'),
     ),
   );
   
@@ -154,8 +153,8 @@ await crossvault.setValue('key', 'value');
 await crossvault.setValue(
   'key',
   'value',
-  options: IOSOptions(
-    accessGroup: 'io.alexmelnyk.crossvault.shared',
+  config: const CrossvaultConfig(
+    ios: IOSOptions(accessGroup: 'ABCDE12345.io.alexmelnyk.crossvault.shared'),
   ),
 );
 ```

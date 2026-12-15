@@ -1,43 +1,130 @@
+import 'package:crossvault_platform_interface/src/channel_contract.dart';
+import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
+import 'package:crossvault_platform_interface/src/options/storage_backends.dart';
 
-/// Options for Android platform.
+/// Options for Android.
 ///
-/// Provides configuration for Android EncryptedSharedPreferences.
+/// A store is identified by [sharedPreferencesName]. Each store has its own
+/// Keystore key and its own file; see STORAGE_LAYOUT.md.
+///
+/// Defaults:
+///
+/// | Field | Default |
+/// |---|---|
+/// | [sharedPreferencesName] | `crossvault_secure_storage` ([defaultSharedPreferencesName], same as 1.x) |
+/// | [resetOnError] | `false` (was `true` in 1.x) |
+/// | [backend] | [AndroidStorageBackend.keystore] |
+/// | [migrateFromEncryptedSharedPreferences] | `true` |
+///
+/// Exclude the store files from Auto Backup and device transfer; a restored
+/// file can never be decrypted because Keystore keys are not backed up.
 class AndroidOptions extends CrossvaultOptions {
-  /// Creates Android-specific options.
-  ///
-  /// [sharedPreferencesName] The name of the SharedPreferences file.
-  /// Defaults to `'crossvault_secure_storage'`.
-  ///
-  /// [resetOnError] Whether to reset the encrypted storage on error.
-  /// Defaults to `true`.
+  /// Creates Android options. Omitted fields use the defaults above.
   const AndroidOptions({
-    this.sharedPreferencesName = 'crossvault_secure_storage',
-    this.resetOnError = true,
-  });
+    String? sharedPreferencesName,
+    bool? resetOnError,
+    AndroidStorageBackend? backend,
+    bool? migrateFromEncryptedSharedPreferences,
+  })  : _sharedPreferencesName = sharedPreferencesName,
+        _resetOnError = resetOnError,
+        _backend = backend,
+        _migrateFromEncryptedSharedPreferences =
+            migrateFromEncryptedSharedPreferences;
 
-  /// The name of the SharedPreferences file.
-  final String sharedPreferencesName;
+  /// Store name used when none is given (the 1.x value).
+  static const String defaultSharedPreferencesName =
+      'crossvault_secure_storage';
 
-  /// Whether to reset the encrypted storage on error.
+  final String? _sharedPreferencesName;
+  final bool? _resetOnError;
+  final AndroidStorageBackend? _backend;
+  final bool? _migrateFromEncryptedSharedPreferences;
+
+  /// The store name. Each name is a separate store with its own key.
   ///
-  /// When `true`, if decryption fails (e.g., after device security changes),
-  /// the storage will be cleared and re-initialized.
-  final bool resetOnError;
+  /// Letters, digits, `.`, `_` and `-` only.
+  String get sharedPreferencesName =>
+      _sharedPreferencesName ?? defaultSharedPreferencesName;
+
+  /// Whether to delete the store when its key is permanently invalidated or
+  /// its data cannot be decrypted. Defaults to `false`.
+  ///
+  /// When `false`, the error is thrown (`keyInvalidated`, `dataCorrupted`)
+  /// and the files stay on disk. When `true`, the affected store is wiped
+  /// and the error is **still thrown** with
+  /// `CrossvaultException.storeReset == true`, so the loss is never silent.
+  bool get resetOnError => _resetOnError ?? false;
+
+  /// The storage backend. Defaults to [AndroidStorageBackend.keystore].
+  AndroidStorageBackend get backend =>
+      _backend ?? AndroidStorageBackend.keystore;
+
+  /// Whether to move items from the 1.x EncryptedSharedPreferences file of
+  /// the same name into the [AndroidStorageBackend.keystore] store on first
+  /// use. Defaults to `true`. The old file is deleted only after every item
+  /// was copied and read back.
+  bool get migrateFromEncryptedSharedPreferences =>
+      _migrateFromEncryptedSharedPreferences ?? true;
 
   @override
   AndroidOptions merge(CrossvaultOptions? other) {
-    if (other == null || other is! AndroidOptions) {
-      return this;
-    }
+    if (other is! AndroidOptions) return this;
     return AndroidOptions(
-      sharedPreferencesName: other.sharedPreferencesName,
-      resetOnError: other.resetOnError,
+      sharedPreferencesName:
+          other._sharedPreferencesName ?? _sharedPreferencesName,
+      resetOnError: other._resetOnError ?? _resetOnError,
+      backend: other._backend ?? _backend,
+      migrateFromEncryptedSharedPreferences:
+          other._migrateFromEncryptedSharedPreferences ??
+              _migrateFromEncryptedSharedPreferences,
     );
   }
 
   @override
-  String toString() {
-    return 'AndroidOptions(sharedPreferencesName: $sharedPreferencesName, resetOnError: $resetOnError)';
+  Map<String, Object?> toChannelArguments() => {
+        CrossvaultChannel.argSharedPreferencesName: sharedPreferencesName,
+        CrossvaultChannel.argResetOnError: resetOnError,
+        CrossvaultChannel.argBackend: backend.name,
+        CrossvaultChannel.argMigrateFromEncryptedSharedPreferences:
+            migrateFromEncryptedSharedPreferences,
+      };
+
+  static final RegExp _validName = RegExp(r'^[A-Za-z0-9._-]+$');
+
+  @override
+  void validate() {
+    if (!_validName.hasMatch(sharedPreferencesName)) {
+      throw CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'AndroidOptions.sharedPreferencesName '
+            '"$sharedPreferencesName" must be non-empty and use only '
+            'letters, digits, ".", "_" and "-".',
+      );
+    }
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is AndroidOptions &&
+      other.sharedPreferencesName == sharedPreferencesName &&
+      other.resetOnError == resetOnError &&
+      other.backend == backend &&
+      other.migrateFromEncryptedSharedPreferences ==
+          migrateFromEncryptedSharedPreferences;
+
+  @override
+  int get hashCode => Object.hash(
+        sharedPreferencesName,
+        resetOnError,
+        backend,
+        migrateFromEncryptedSharedPreferences,
+      );
+
+  @override
+  String toString() => 'AndroidOptions('
+      'sharedPreferencesName: $sharedPreferencesName, '
+      'resetOnError: $resetOnError, backend: ${backend.name}, '
+      'migrateFromEncryptedSharedPreferences: '
+      '$migrateFromEncryptedSharedPreferences)';
 }

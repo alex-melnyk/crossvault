@@ -1,31 +1,38 @@
-/// macOS Keychain accessibility levels.
+/// macOS Keychain accessibility classes (`kSecAttrAccessible*`).
 ///
-/// Determines when a keychain item can be accessed.
+/// Enforced by the data-protection keychain
+/// (`MacOSOptions.useDataProtectionKeychain`, the default). The file-based
+/// keychain ignores most of them.
+///
+/// Values ending in `ThisDeviceOnly` are never synced to iCloud Keychain.
+/// The default is [afterFirstUnlockThisDeviceOnly].
 enum MacOSAccessibility {
-  /// The item can only be accessed when the Mac is unlocked.
-  ///
-  /// This is the most secure option. The item cannot be accessed
-  /// when the Mac is locked.
+  /// `kSecAttrAccessibleWhenUnlocked`.
   whenUnlocked,
 
-  /// The item can be accessed after the first unlock.
-  ///
-  /// This is the default and recommended option. The item can be accessed
-  /// after the Mac has been unlocked once after boot.
+  /// `kSecAttrAccessibleAfterFirstUnlock`. The 1.x default.
   afterFirstUnlock,
 
-  /// The item can always be accessed.
-  ///
-  /// This is the least secure option. The item can be accessed even
-  /// when the Mac is locked. Not recommended for sensitive data.
+  /// `kSecAttrAccessibleAlways`.
+  @Deprecated('Deprecated by Apple since macOS 10.14. Use afterFirstUnlock.')
   always,
 
-  /// Same as [whenUnlocked], but the item is not synced with iCloud.
+  /// `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`.
   whenUnlockedThisDeviceOnly,
 
-  /// Same as [afterFirstUnlock], but the item is not synced with iCloud.
+  /// `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. The default.
   afterFirstUnlockThisDeviceOnly,
 
-  /// Same as [always], but the item is not synced with iCloud.
+  /// `kSecAttrAccessibleAlwaysThisDeviceOnly`.
+  @Deprecated(
+    'Deprecated by Apple since macOS 10.14. '
+    'Use afterFirstUnlockThisDeviceOnly.',
+  )
   alwaysThisDeviceOnly,
+
+  /// `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly`.
+  whenPasscodeSetThisDeviceOnly;
+
+  /// Whether the item is bound to this device (never synced).
+  bool get isThisDeviceOnly => name.endsWith('ThisDeviceOnly');
 }

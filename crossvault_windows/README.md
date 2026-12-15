@@ -2,503 +2,162 @@
 
 The Windows implementation of [`crossvault`][1].
 
-## Features
+This package is [endorsed][2]: depend on `crossvault` and it is included
+automatically. Add it to your `pubspec.yaml` only if you import it directly.
 
-- ✅ **Windows Credential Manager** - Native Windows secure storage
-- ✅ **DPAPI Encryption** - Automatic encryption via Data Protection API
-- ✅ **TPM Support** - Optional hardware-backed security (like iOS Secure Enclave)
-- ✅ **User-bound Security** - Data encrypted with user's Windows credentials
-- ✅ **Multiple Persist Types** - Session, Local Machine, or Enterprise (AD roaming)
-- ✅ **UI Integration** - Credentials visible in Windows Credential Manager
-- ✅ **Automatic Fallback** - Falls back to DPAPI if TPM unavailable
+## How values are stored
 
-## Usage
+By default (`WindowsStorageBackend.dpapiFile`) every value is one file,
+encrypted with DPAPI for the current Windows user:
 
-This package is [endorsed][2], which means you can simply use `crossvault`
-normally. This package will be automatically included in your app when you do,
-so you do not need to add it to your `pubspec.yaml`.
-
-However, if you `import` this package to use any of its APIs directly, you
-should add it to your `pubspec.yaml` as usual.
-
-## How It Works
-
-### 1. **Windows Credential Manager**
-
-Uses native Windows Credential Manager API for secure storage:
-- **API**: `wincred.h` (CredWrite, CredRead, CredDelete, CredEnumerate)
-- **Encryption**: DPAPI (Data Protection API) - automatic
-- **Storage**: System-protected credential vault
-- **Access**: Only the current Windows user can decrypt
-
-```cpp
-// Internally uses Windows API
-CREDENTIAL credential = {0};
-credential.Type = CRED_TYPE_GENERIC;
-credential.TargetName = L"io.alexmelnyk.crossvault:mykey";
-credential.CredentialBlob = encryptedData;
-credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
-
-CredWriteW(&credential, 0);
+```
+%LOCALAPPDATA%\<CompanyName>\<ProductName>\crossvault\<prefix>\<sha256(key)>.cvlt
 ```
 
-### 2. **DPAPI Encryption**
+- `CompanyName` and `ProductName` come from your executable's version
+  resource (`windows/runner/Runner.rc`). Without them the folder is
+  `%LOCALAPPDATA%\<exe name>\crossvault`. Set
+  `WindowsOptions.storageDirectory` to use another absolute folder.
+- `%LOCALAPPDATA%` does not roam with the user profile, so values stay on
+  this PC. The files inherit the profile's permissions: other users cannot
+  open them, and even a copy cannot be decrypted by another user or on
+  another PC.
+- DPAPI (`CryptProtectData`, user scope) is bound to the user's logon
+  secret. The entropy is `crossvault:<prefix>`, so a file copied into
+  another store does not decrypt.
+- Writes go to a temporary file that is flushed and then moved over the old
+  one, so a crash never leaves half a value. `setValue` returns after the
+  data is on disk.
+- Values have no practical size limit (up to 128 MB per value).
 
-Data is automatically encrypted by Windows:
-- **User-bound** - Encrypted with user's Windows login credentials
-- **Automatic** - No manual encryption needed
-- **Secure** - Cannot be decrypted by other users
-- **Persistent** - Survives app reinstall
+The exact format is a stable contract, so C++ code in your app can read the
+same files: see [STORAGE_LAYOUT.md][3].
 
-### 3. **Credential Manager UI**
-
-Users can view stored credentials:
-1. Press `Win + R`
-2. Type: `control /name Microsoft.CredentialManager`
-3. Navigate to **Windows Credentials** → **Generic Credentials**
-4. Look for entries starting with `io.alexmelnyk.crossvault:`
-
-**Note**: Only the credential name is visible, the value is encrypted.
-
-## Configuration
-
-### Basic Usage (No Configuration Required)
-
-```dart
-import 'package:crossvault/crossvault.dart';
-
-final crossvault = Crossvault();
-
-// Store data (automatically encrypted)
-await crossvault.setValue('api_token', 'secret_value');
-
-// Retrieve data
-final token = await crossvault.getValue('api_token');
-```
-
-### Advanced Configuration
+## Options
 
 ```dart
-// Global configuration
 await Crossvault.init(
-  config: CrossvaultConfig(
+  config: const CrossvaultConfig(
     windows: WindowsOptions(
-      prefix: 'myapp',  // Custom prefix for credential names
-      persist: WindowsPersist.localMachine,  // Persist type
-      useTPM: false,  // Use TPM for hardware-backed security
-    ),
-  ),
-);
-
-// Per-method configuration
-await crossvault.setValue(
-  'temp_key',
-  'temp_value',
-  config: CrossvaultConfig(
-    windows: WindowsOptions(
-      prefix: 'temp',
-      persist: WindowsPersist.session,  // Only for current session
-    ),
-  ),
-);
-
-// Use TPM for critical data
-await crossvault.setValue(
-  'master_key',
-  'very_secret',
-  config: CrossvaultConfig(
-    windows: WindowsOptions(
-      useTPM: true,  // Hardware-backed security
+      prefix: 'myapp',                    // store namespace
+      backend: WindowsStorageBackend.dpapiFile,
+      migrateFromCredentialManager: true, // move 1.x values
+      storageDirectory: null,             // default under %LOCALAPPDATA%
+      useTPM: false,
     ),
   ),
 );
 ```
 
-## Persist Types
+| Option | Default | Notes |
+|---|---|---|
+| `prefix` | `crossvault` | Store namespace: a sub-folder of the store. Letters, digits, `.`, `_`, `-`. `readAll` and `deleteAll` never cross it. |
+| `backend` | `dpapiFile` | `credentialManager` keeps the 1.x format (see below). |
+| `migrateFromCredentialManager` | `true` | Moves values written by 1.x into the file store. |
+| `storageDirectory` | `null` | Absolute folder for the store. Do not use a roaming folder. |
+| `useTPM` | `false` | Also protect values with a TPM key (see below). |
+| `persist` | `localMachine` | Credential Manager backend only. `enterprise` is rejected. |
 
-### `WindowsPersist.session`
-- **Lifetime**: Current Windows session only
-- **Survives**: Until user logs out
-- **Use case**: Temporary data, session tokens
+## Upgrading from 1.x
 
-### `WindowsPersist.localMachine` (Default)
-- **Lifetime**: Permanent (until deleted)
-- **Survives**: App reinstall, system restart
-- **Use case**: API tokens, user preferences
+1.x stored each value as a Credential Manager generic credential
+`<prefix>:<key>` (or `io.alexmelnyk.crossvault:<key>` when the app passed no
+`WindowsOptions`). With `migrateFromCredentialManager: true` (the default):
 
-### `WindowsPersist.enterprise`
-- **Lifetime**: Permanent with AD roaming
-- **Survives**: Roams to other domain-joined machines
-- **Use case**: Enterprise environments with Active Directory
-- **Requires**: Domain-joined Windows machine
+- `getValue` and `existsKey` look there when the file store has no value.
+  `getValue` copies the value into the file store, reads it back, and only
+  then deletes the credential.
+- `readAll` moves every 1.x value of the store that matches the prefix.
+- `setValue`, `deleteValue` and `deleteAll` also remove the 1.x credentials
+  of the keys they touch, so an old copy never comes back.
+- Values that 1.x protected with the TPM (`crossvault_tpm` credentials) are
+  decrypted with the old key and moved the same way. If that key is gone,
+  the call throws `keyInvalidated` and the credential is kept.
 
-## TPM Support
+Credential Manager is per user, not per app: two 1.x apps that used the
+same prefix shared their credentials, and the first 2.x app that reads a
+key moves it. Give each app its own `prefix` if this matters.
 
-### What is TPM?
+### Staying on Credential Manager
 
-**TPM (Trusted Platform Module)** is a hardware security chip that provides:
-- 🔒 Hardware-backed key storage (keys never leave the chip)
-- 🛡️ Protection against software attacks
-- 🔐 Similar to iOS Secure Enclave or Android StrongBox
+`WindowsOptions(backend: WindowsStorageBackend.credentialManager)` reads
+and writes the 1.x format. A credential holds at most 2560 bytes, which is
+1280 UTF-16 code units; a larger value throws `valueTooLarge` and nothing is
+written. Credentials are visible (by name) in the Windows Credential Manager
+UI. `useTPM` is not supported with this backend.
 
-### Enabling TPM
+## TPM
 
-```dart
-WindowsOptions(
-  useTPM: true,  // Enable TPM if available
-)
-```
+`useTPM: true` adds a hardware-bound layer under DPAPI:
 
-### How It Works
+- Each store gets its own RSA-2048 key in the Microsoft Platform Crypto
+  Provider, named `crossvault:<CompanyName>\<ProductName>:<prefix>`, per
+  user. Two apps never share a key.
+- Each value is encrypted with a fresh AES-256-GCM key; that key is wrapped
+  with RSA-OAEP (SHA-256) by the TPM. The result is then protected with
+  DPAPI like any other value, so the size is not limited.
+- Reads follow what is stored: a TPM-protected value is read the same way
+  even if `useTPM` is now `false`.
+- No silent fallback. Without a usable TPM, `setValue` throws
+  `keystoreUnavailable`. If the TPM key is gone (TPM cleared, profile moved
+  to another PC), reads throw `keyInvalidated`. A damaged value throws
+  `dataCorrupted`. A read never returns `""` for a value it could not
+  decrypt.
+- The first `setValue` of a store creates the key, which can take a second
+  or more on some TPMs. Each TPM read takes a few milliseconds to tens of
+  milliseconds.
 
-1. **Check Availability**: Automatically checks if TPM is present
-2. **Encrypt with TPM**: If available, uses TPM for encryption
-3. **Fallback to DPAPI**: If unavailable, uses standard DPAPI
-4. **Transparent**: No code changes needed, works automatically
+DPAPI alone already protects the data at rest for the user. Use the TPM
+when a copy of the user's profile and password must not be enough to
+decrypt the values on another PC. Do not use it for values you cannot
+recreate if the TPM is cleared or the PC is replaced.
 
-### Requirements
+## Errors
 
-- ✅ Windows 7 or later
-- ✅ TPM 1.2 or 2.0 chip installed
-- ✅ TPM enabled in BIOS/UEFI
-- ✅ TPM initialized and ready
+Every failure is a `CrossvaultException`. `nativeStatus` carries the Win32
+error, HRESULT or NTSTATUS and `nativeType` says which (`Win32`, `HRESULT`,
+`NTSTATUS`).
 
-### Check TPM Availability
+| Code | When |
+|---|---|
+| `dataCorrupted` | A file or credential cannot be decrypted or decoded (for example it was changed, or copied from another store). |
+| `keyInvalidated` | The DPAPI user key or the TPM key that protects the value is gone. |
+| `keystoreUnavailable` | DPAPI or the TPM failed, or another process held the store for more than 10 seconds. Nothing was changed; retry. |
+| `storageFull` | The disk is full. |
+| `valueTooLarge` | Credential Manager backend: the value is over 2560 bytes as UTF-16. |
+| `invalidArgument` | Bad key, prefix, `storageDirectory` or `persist: enterprise`. |
+| `unsupported` | `useTPM` with the Credential Manager backend, or a value written by a newer crossvault. |
+
+`readAll` never drops a value it cannot read: it throws `dataCorrupted` or
+`keyInvalidated` and lists the keys in `unreadableKeys`. The key of a file
+that DPAPI cannot decrypt is unknown (it is inside the encrypted data); such
+files are counted in the message, and only `deleteAll()` without a prefix
+removes them.
+
+## Concurrency
+
+- All calls of the process on one store run one at a time (all engines and
+  isolates).
+- A second process of the app is excluded with a lock on
+  `<store>\.lock` held for each operation.
+- Each operation is atomic. `readAll` and `deleteAll` are atomic per store.
+
+Calls run on the platform thread. Each one is a few small file operations
+(plus a TPM operation per value with `useTPM`).
+
+## Native unit tests
+
+The C++ tests (GoogleTest) build with the example app:
 
 ```powershell
-# PowerShell
-Get-Tpm
-
-# Output:
-# TpmPresent : True
-# TpmReady   : True
-# TpmEnabled : True
+cd crossvault\example
+flutter build windows --debug
+build\windows\x64\plugins\crossvault_windows\Debug\crossvault_windows_test.exe
 ```
 
-### When to Use TPM
+They include the 1.x plugin source (`windows/test/legacy_v1`) to write real
+1.x Credential Manager items and check that 2.x migrates them.
 
-#### ✅ Use TPM for:
-- 🔑 **Master keys** - Encryption keys, root passwords
-- 💳 **Payment data** - Credit card info, payment tokens
-- 🏢 **Enterprise secrets** - Company credentials, certificates
-- 🔐 **Sensitive credentials** - Admin passwords, API keys
-
-#### ❌ Don't use TPM for:
-- 📝 **Cache data** - Temporary, non-critical data
-- 🔄 **Sync tokens** - Data that needs to roam between devices
-- 📊 **Analytics data** - Non-sensitive information
-- ⚡ **High-frequency data** - TPM is slower than DPAPI
-
-### Performance Considerations
-
-| Operation | DPAPI | TPM |
-|-----------|-------|-----|
-| **Encrypt** | ~1-5ms | ~100-300ms |
-| **Decrypt** | ~1-5ms | ~100-300ms |
-| **Use case** | General data | Critical secrets |
-
-### TPM vs DPAPI
-
-```dart
-// For general data - fast, user-bound
-WindowsOptions(useTPM: false)  // DPAPI
-// ✅ Fast
-// ✅ Can roam with user profile
-// ⚠️ Software-based security
-
-// For critical data - slow, hardware-bound
-WindowsOptions(useTPM: true)   // TPM
-// ✅ Hardware security
-// ✅ Keys never leave TPM chip
-// ⚠️ Slower performance
-// ⚠️ Device-specific (cannot roam)
-```
-
-## Security Features
-
-### Encryption
-
-#### With DPAPI (default):
-- **Algorithm**: DPAPI (AES-256 internally)
-- **Key Storage**: Windows LSA (Local Security Authority)
-- **Key Binding**: User's Windows login credentials
-- **Protection**: Cannot be decrypted by other users
-- **Portability**: Can roam with user profile
-
-#### With TPM (optional):
-- **Algorithm**: RSA-2048 (via TPM)
-- **Key Storage**: TPM hardware chip
-- **Key Binding**: Device-specific, cannot be extracted
-- **Protection**: Hardware-level security
-- **Portability**: Device-bound, cannot roam
-
-### What's Encrypted
-
-- ✅ **CredentialBlob** (value) - Fully encrypted by DPAPI
-- ❌ **TargetName** (key) - Visible in Credential Manager
-- ❌ **Comment** - Visible in Credential Manager
-
-### Security Best Practices
-
-```dart
-// ✅ Good - Use default prefix
-await crossvault.setValue('api_token', 'secret');
-// Stored as: io.alexmelnyk.crossvault:api_token
-
-// ✅ Good - Use custom prefix for organization
-WindowsOptions(prefix: 'myapp')
-// Stored as: myapp:api_token
-
-// ⚠️ Avoid - Don't put sensitive data in key names
-await crossvault.setValue('user_password_123', 'secret');
-// Key name is visible!
-
-// ✅ Better - Use generic key names
-await crossvault.setValue('user_credential', 'secret');
-```
-
-## Requirements
-
-- **Minimum**: Windows Vista (6.0)
-- **Recommended**: Windows 10/11
-- **API**: Windows Credential Manager (wincred.h)
-- **Dependencies**: None (uses native Windows API)
-
-## Limitations
-
-### Storage Limitations
-
-- ❌ **No cloud sync** - Data stays on local machine (except Enterprise with AD)
-- ❌ **User-bound** - Cannot share between Windows users (DPAPI)
-- ❌ **Device-bound** - Cannot transfer between machines (TPM)
-- ⚠️ **Size limit** - CredentialBlob limited to ~2.5KB per credential
-- ⚠️ **TPM performance** - Slower than DPAPI (~100-300ms vs 1-5ms)
-
-### Platform Limitations
-
-- ❌ **Windows only** - Not available on other platforms
-- ❌ **Requires user login** - Data encrypted with user credentials
-- ⚠️ **Profile-dependent** - Lost if Windows user profile is deleted
-
-## Comparison with Other Platforms
-
-| Feature | Windows (DPAPI) | Windows (TPM) | iOS/macOS | Android |
-|---------|-----------------|---------------|-----------|---------|
-| **Encryption** | DPAPI (AES-256) | RSA-2048 | AES-256-GCM | AES-256-GCM |
-| **Key Storage** | LSA | TPM chip | Keychain | Keystore |
-| **Hardware Security** | ❌ | ✅ TPM | ✅ Secure Enclave | ✅ TEE/SE |
-| **Cloud Sync** | ❌ (except AD) | ❌ | ✅ iCloud | ❌ (backup only) |
-| **UI Integration** | ✅ Credential Manager | ✅ Credential Manager | ✅ Keychain Access | ❌ |
-| **Persist Types** | 3 types | 3 types | N/A | N/A |
-| **Performance** | ⚡⚡⚡⚡⚡ | ⚡⚡ | ⚡⚡⚡⚡ | ⚡⚡⚡⚡ |
-| **Portability** | ✅ With profile | ❌ Device-bound | ✅ iCloud | ⚠️ Backup only |
-
-## Troubleshooting
-
-### Credential not found after restart
-
-**Cause**: Using `WindowsPersist.session`
-
-**Solution**: Use `WindowsPersist.localMachine` for persistent storage
-
-```dart
-WindowsOptions(persist: WindowsPersist.localMachine)
-```
-
-### Access denied error
-
-**Cause**: Insufficient permissions or corrupted user profile
-
-**Solution**: 
-1. Run app as current user (not admin)
-2. Check Windows user profile is not corrupted
-3. Try deleting and recreating the credential
-
-### Credential Manager shows old values
-
-**Cause**: Cached credentials in UI
-
-**Solution**: Refresh Credential Manager or restart it
-
-### Size limit exceeded
-
-**Cause**: Value larger than ~2.5KB
-
-**Solution**: 
-1. Split large data into multiple keys
-2. Store reference/ID instead of full data
-3. Use file storage for large data
-
-### TPM not available
-
-**Cause**: No TPM chip or TPM disabled
-
-**Solution**:
-```dart
-// App will automatically fall back to DPAPI
-WindowsOptions(useTPM: true)  // Safe to use always
-
-// Or check TPM availability first (in production)
-// The plugin handles this automatically
-```
-
-### TPM data lost after hardware change
-
-**Cause**: TPM keys are bound to the hardware
-
-**Solution**: 
-- Don't use TPM for data that needs to survive hardware changes
-- Use DPAPI for portable data
-- Implement backup/recovery mechanism for critical TPM data
-
-```dart
-// For portable data
-WindowsOptions(useTPM: false)
-
-// For device-bound data
-WindowsOptions(useTPM: true)
-```
-
-## Best Practices
-
-### 1. Use Appropriate Persist Type
-
-```dart
-// For session tokens
-WindowsOptions(persist: WindowsPersist.session)
-
-// For API keys (default)
-WindowsOptions(persist: WindowsPersist.localMachine)
-
-// For enterprise roaming
-WindowsOptions(persist: WindowsPersist.enterprise)
-```
-
-### 2. Use Prefixes for Organization
-
-```dart
-// Group credentials by app/feature
-WindowsOptions(prefix: 'myapp')
-WindowsOptions(prefix: 'myapp.auth')
-WindowsOptions(prefix: 'myapp.cache')
-```
-
-### 3. Handle Errors Gracefully
-
-```dart
-try {
-  await crossvault.setValue('key', 'value');
-} on PlatformException catch (e) {
-  if (e.code == 'CREDENTIAL_ERROR') {
-    print('Failed to save: ${e.message}');
-    // Handle error
-  }
-}
-```
-
-### 4. Clean Up on Logout
-
-```dart
-// Delete all app credentials
-await crossvault.deleteAll();
-
-// Or delete specific credentials
-await crossvault.deleteValue('api_token');
-```
-
-### 5. Choose Security Level Wisely
-
-```dart
-// Low security - cache, temporary data
-WindowsOptions(
-  useTPM: false,
-  persist: WindowsPersist.session,
-)
-
-// Medium security - general app data
-WindowsOptions(
-  useTPM: false,
-  persist: WindowsPersist.localMachine,
-)
-
-// High security - critical secrets
-WindowsOptions(
-  useTPM: true,
-  persist: WindowsPersist.localMachine,
-)
-
-// Enterprise - roaming credentials
-WindowsOptions(
-  useTPM: false,  // TPM doesn't roam
-  persist: WindowsPersist.enterprise,
-)
-```
-
-## Implementation Details
-
-### Target Name Format
-
-```
-[prefix]:[key]
-
-Examples:
-- io.alexmelnyk.crossvault:api_token (default)
-- myapp:api_token (custom prefix)
-- myapp.auth:user_token (nested prefix)
-```
-
-### UTF-8 Support
-
-- ✅ Full UTF-8 support for keys and values
-- ✅ Automatic conversion to/from Windows wide strings
-- ✅ Unicode characters supported
-
-### Memory Management
-
-- ✅ Automatic cleanup with `CredFree()`
-- ✅ No memory leaks
-- ✅ Efficient string conversions
-- ✅ Proper TPM handle cleanup with `NCryptFreeObject()`
-
-### TPM Implementation
-
-Uses Windows CNG (Cryptography Next Generation) API:
-
-```cpp
-// Check TPM availability
-NCryptOpenStorageProvider(&hProvider, MS_PLATFORM_CRYPTO_PROVIDER, 0);
-
-// Create/open persistent key in TPM
-NCryptCreatePersistedKey(hProvider, &hKey, BCRYPT_RSA_ALGORITHM, L"CrossvaultTPMKey", 0, 0);
-
-// Encrypt with TPM
-NCryptEncrypt(hKey, data, dataSize, nullptr, encrypted, encryptedSize, &result, NCRYPT_PAD_PKCS1_FLAG);
-
-// Decrypt with TPM
-NCryptDecrypt(hKey, encrypted, encryptedSize, nullptr, decrypted, decryptedSize, &result, NCRYPT_PAD_PKCS1_FLAG);
-```
-
-### Credential Type Detection
-
-The plugin automatically detects encryption type by checking the `UserName` field:
-
-```cpp
-// TPM-encrypted credentials
-credential.UserName = L"crossvault_tpm"
-
-// DPAPI-encrypted credentials
-credential.UserName = L"crossvault"
-```
-
-This allows seamless migration between TPM and DPAPI without data loss.
-
-## Additional Resources
-
-- [Windows Credential Manager API](https://docs.microsoft.com/en-us/windows/win32/api/wincred/)
-- [DPAPI Documentation](https://docs.microsoft.com/en-us/windows/win32/seccng/cng-dpapi)
-- [TPM and CNG](https://docs.microsoft.com/en-us/windows/win32/seccng/cng-portal)
-- [NCrypt API Reference](https://docs.microsoft.com/en-us/windows/win32/api/ncrypt/)
-- [Crossvault Main Package](../crossvault)
-
-[1]: ../crossvault
+[1]: https://pub.dev/packages/crossvault
 [2]: https://flutter.dev/to/endorsed-federated-plugin
+[3]: https://github.com/alex-melnyk/crossvault/blob/main/crossvault/STORAGE_LAYOUT.md

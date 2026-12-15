@@ -1,0 +1,82 @@
+// Checks on the Swift sources, run on every platform.
+//
+// CrossvaultKeychain.swift is shared by crossvault_ios and crossvault_macos
+// and must stay identical in both packages. Its channel strings must match
+// the Dart contract.
+
+import 'dart:io';
+
+import 'package:crossvault_platform_interface/crossvault_platform_interface.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final macosSource = File('macos/Classes/CrossvaultKeychain.swift');
+final iosSource =
+    File('../crossvault_ios/ios/Classes/CrossvaultKeychain.swift');
+
+void main() {
+  test('CrossvaultKeychain.swift is the same in crossvault_ios', () {
+    if (!iosSource.existsSync()) {
+      markTestSkipped('crossvault_ios is not next to this package.');
+      return;
+    }
+    expect(
+      iosSource.readAsStringSync().replaceAll('\r\n', '\n'),
+      macosSource.readAsStringSync().replaceAll('\r\n', '\n'),
+    );
+  });
+
+  test('Swift channel strings match CrossvaultChannel', () {
+    final source = macosSource.readAsStringSync();
+    final strings = {
+      for (final m
+          in RegExp(r'static let (\w+) = "([^"]*)"\r?$', multiLine: true)
+              .allMatches(source))
+        m.group(1)!: m.group(2)!,
+    };
+    expect(strings, {
+      'name': CrossvaultChannel.name,
+      'existsKey': CrossvaultChannel.existsKey,
+      'getValue': CrossvaultChannel.getValue,
+      'setValue': CrossvaultChannel.setValue,
+      'deleteValue': CrossvaultChannel.deleteValue,
+      'readAll': CrossvaultChannel.readAll,
+      'deleteAll': CrossvaultChannel.deleteAll,
+      'argKey': CrossvaultChannel.argKey,
+      'argValue': CrossvaultChannel.argValue,
+      'argKeyPrefix': CrossvaultChannel.argKeyPrefix,
+      'argService': CrossvaultChannel.argService,
+      'argAccessGroup': CrossvaultChannel.argAccessGroup,
+      'argAccessibility': CrossvaultChannel.argAccessibility,
+      'argSynchronizable': CrossvaultChannel.argSynchronizable,
+      'argUseDataProtectionKeychain':
+          CrossvaultChannel.argUseDataProtectionKeychain,
+      'argMigrateFromFileKeychain':
+          CrossvaultChannel.argMigrateFromFileKeychain,
+      'detailNativeStatus': CrossvaultChannel.detailNativeStatus,
+      'detailNativeType': CrossvaultChannel.detailNativeType,
+      'detailUnreadableKeys': CrossvaultChannel.detailUnreadableKeys,
+      'defaultService': MacOSOptions.defaultService,
+    });
+  });
+
+  test('Swift error codes match CrossvaultErrorCode', () {
+    final source = macosSource.readAsStringSync();
+    final body = RegExp(
+      r'enum CrossvaultErrorCode: String \{([^}]*)\}',
+    ).firstMatch(source)!.group(1)!;
+    final cases =
+        RegExp(r'case (\w+)').allMatches(body).map((m) => m.group(1)).toList();
+    expect(cases, CrossvaultErrorCode.values.map((c) => c.name).toList());
+  });
+
+  test('Swift accessibility names match the Dart enums', () {
+    final source = macosSource.readAsStringSync();
+    final body = RegExp(
+      r'static func accessible\(named name: String\)[\s\S]*?default:',
+    ).firstMatch(source)!.group(0)!;
+    final names =
+        RegExp(r'case "(\w+)"').allMatches(body).map((m) => m.group(1)).toSet();
+    expect(names, IOSAccessibility.values.map((v) => v.name).toSet());
+    expect(names, MacOSAccessibility.values.map((v) => v.name).toSet());
+  });
+}

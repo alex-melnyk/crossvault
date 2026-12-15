@@ -42,3 +42,9 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Only for the test hooks in MainActivity that write a 1.x
+    // EncryptedSharedPreferences store (integration_test/android_test.dart).
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+}

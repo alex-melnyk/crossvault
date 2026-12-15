@@ -1,6 +1,6 @@
 name: crossvault_android
-description: Android implementation of crossvault plugin using EncryptedSharedPreferences and Android Keystore with Auto Backup support.
-version: 1.0.0
+description: "Android implementation of crossvault: values encrypted with an AES-GCM key held in Android Keystore."
+version: 2.0.0
 homepage: https://github.com/alex-melnyk/crossvault
 repository: https://github.com/alex-melnyk/crossvault/tree/main/crossvault_android
 issue_tracker: https://github.com/alex-melnyk/crossvault/issues
@@ -10,11 +10,11 @@ topics:
   - keystore
   - security
   - encryption
-  - backup
+  - secure-storage
 
 environment:
   sdk: ^3.6.0
-  flutter: '>=3.3.0'
+  flutter: '>=3.27.0'
 
 flutter:
   plugin:
@@ -28,7 +28,7 @@ flutter:
 dependencies:
   flutter:
     sdk: flutter
-  crossvault_platform_interface: ^1.0.0
+  crossvault_platform_interface: ^2.0.0
 
 dev_dependencies:
   flutter_test:

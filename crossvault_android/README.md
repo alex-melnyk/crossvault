@@ -2,362 +2,200 @@
 
 The Android implementation of [`crossvault`][1].
 
-## Features
+This package is [endorsed][2]: use `crossvault` normally and this package is
+added to your app automatically. Add it to your `pubspec.yaml` only if you
+import it directly.
 
-- ✅ **EncryptedSharedPreferences** - AndroidX Security library
-- ✅ **Android Keystore** - Hardware-backed key storage
-- ✅ **AES256-GCM Encryption** - Industry-standard encryption
-- ✅ **Auto Backup** - Automatic backup to Google Drive
-- ✅ **Auto Restore** - Data restored after app reinstall
-- ✅ **Error Recovery** - Automatic reset on decryption failure
+## How values are stored
 
-## Usage
+The default backend (`AndroidStorageBackend.keystore`) keeps, per store
+(`sharedPreferencesName`, default `crossvault_secure_storage`):
 
-This package is [endorsed][2], which means you can simply use `crossvault`
-normally. This package will be automatically included in your app when you do,
-so you do not need to add it to your `pubspec.yaml`.
+- one AES-256-GCM key in `AndroidKeyStore`, alias
+  `crossvault:<sharedPreferencesName>`. The key never leaves the Keystore.
+  It is StrongBox-backed when the device has StrongBox, otherwise held by
+  the TEE. No user authentication is required to use it.
+- one private `SharedPreferences` file `<sharedPreferencesName>_v2` with
+  one entry per item: the key in clear text, the value encrypted with a
+  random IV (AAD = the key) and Base64-encoded.
 
-However, if you `import` this package to use any of its APIs directly, you
-should add it to your `pubspec.yaml` as usual.
+Writes use `commit()`: `setValue` returns only after the value is on disk.
+Every store has its own background thread, shared by all Flutter engines
+in the process; no storage work runs on the main thread.
 
-## How It Works
+The exact layout is a stable contract, see
+[STORAGE_LAYOUT.md](../crossvault/STORAGE_LAYOUT.md). Key names are not
+encrypted, so do not put personal data in keys.
 
-### 1. **EncryptedSharedPreferences**
+Requirements: `minSdk` 24 (Android 7.0).
 
-Uses AndroidX Security library for encryption:
-- **Keys**: Encrypted with AES256-SIV
-- **Values**: Encrypted with AES256-GCM
-- **Master Key**: Stored in Android Keystore
-
-```kotlin
-// Master key stored in Android Keystore
-val masterKey = MasterKey.Builder(context)
-    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-    .build()
-
-// Encrypted SharedPreferences
-val encryptedPrefs = EncryptedSharedPreferences.create(
-    context,
-    "crossvault_secure_storage",
-    masterKey,
-    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-)
-```
-
-### 2. **Android Keystore**
-
-Master encryption key is stored in Android Keystore:
-- **Hardware-backed** on supported devices (TEE/SE)
-- **System-protected** - cannot be extracted
-- **Survives app reinstall** when using Auto Backup
-- **Invalidated** when device security changes
-
-### 3. **Auto Backup**
-
-Automatic backup to Google Drive:
-- **Enabled by default** in Android 6.0+ (API 23+)
-- **Up to 25MB** per app
-- **Encrypted** in transit and at rest
-- **Automatic restore** when app is reinstalled
-- **Requires** Google account
-
-## Configuration
-
-### Basic Usage (No Configuration Required)
+## Options
 
 ```dart
-import 'package:crossvault/crossvault.dart';
-
-final crossvault = Crossvault();
-
-// Store data (automatically encrypted)
-await crossvault.setValue('api_token', 'secret_value');
-
-// Retrieve data
-final token = await crossvault.getValue('api_token');
-```
-
-### Advanced Configuration
-
-```dart
-// Global configuration
 await Crossvault.init(
-  options: AndroidOptions(
-    sharedPreferencesName: 'my_secure_storage',  // Custom storage name
-    resetOnError: true,  // Auto-reset on decryption failure
-  ),
-);
-
-// Per-method configuration
-await crossvault.setValue(
-  'temp_key',
-  'temp_value',
-  options: AndroidOptions(
-    sharedPreferencesName: 'temp_storage',
-    resetOnError: false,  // Don't reset, throw error instead
+  config: const CrossvaultConfig(
+    android: AndroidOptions(
+      sharedPreferencesName: 'my_store', // each name is its own store and key
+      resetOnError: false,               // default: throw, never wipe
+      migrateFromEncryptedSharedPreferences: true, // default
+    ),
   ),
 );
 ```
 
-## Auto Backup Setup
+## Errors
 
-### Option 1: Enable Auto Backup (Recommended)
+Every failure is a `CrossvaultException`. `getValue` returns `null` and
+`existsKey` returns `false` only when the key does not exist.
 
-Add to your `android/app/src/main/AndroidManifest.xml`:
+| Code | When | Data on disk |
+|---|---|---|
+| `keyInvalidated` | The store has data but its Keystore key is gone or permanently invalidated (restore from backup, key deleted, `KeyPermanentlyInvalidatedException`) | kept |
+| `dataCorrupted` | A value cannot be decoded or authenticated (`AEADBadTagException`, bad Base64, bad UTF-8) | kept |
+| `keystoreUnavailable` | The Keystore failed for another reason (`KeyStoreException`, `ProviderException`); usually transient | kept, never wiped |
+| `storageFull` | `commit()` failed and the disk is (nearly) full | unchanged |
+| `invalidArgument` | Bad key, store name or backend | unchanged |
+| `unknown` | Anything else, for example `commit()` failed with free space left | unchanged |
+
+`CrossvaultException.nativeType` carries the Java exception class.
+`readAll` never drops values: if any value in range cannot be read it
+throws `dataCorrupted` or `keyInvalidated` and lists them in
+`CrossvaultException.unreadableKeys`.
+
+`existsKey` returns `true` for an entry even when its value cannot be
+decrypted.
+
+### `resetOnError`
+
+With `resetOnError: false` (the default) the store is never deleted. To
+start over after `keyInvalidated`, call `deleteAll()`: it deletes the
+store's file, its 1.x file and its Keystore key, and the next `setValue`
+creates a new key.
+
+With `resetOnError: true`, a `keyInvalidated` or `dataCorrupted` error
+deletes the whole store (file, 1.x file and key) and the call **still
+throws** the error with `CrossvaultException.storeReset == true`.
+`keystoreUnavailable` never wipes anything.
+
+## Migration from 1.x (EncryptedSharedPreferences)
+
+crossvault 1.x stored values with `EncryptedSharedPreferences` in
+`shared_prefs/<sharedPreferencesName>.xml`. With
+`migrateFromEncryptedSharedPreferences: true` (the default), the first call
+on a store that still has that file:
+
+1. decrypts every 1.x entry;
+2. writes each one into the Keystore store (an entry that already exists
+   there wins), in one `commit()`;
+3. reads every copied value back and compares it;
+4. only then deletes the 1.x file.
+
+If any step fails, the 1.x file is kept, nothing half-copied stays in the
+new store, the call throws, and the next call tries again. A 1.x file that
+cannot be decrypted (for example restored from a backup) throws
+`keyInvalidated` until the app calls `deleteAll()` or uses
+`resetOnError: true`. A 1.x file with no entries is deleted without being
+opened. New installs never create a 1.x file.
+
+The `_androidx_security_master_key_` Keystore key is shared with other
+users of `EncryptedSharedPreferences` in the app, so crossvault leaves it in
+place.
+
+To keep the 1.x format for now, use
+`AndroidOptions(backend: AndroidStorageBackend.encryptedSharedPreferences)`.
+That backend uses the deprecated `androidx.security:security-crypto`
+library and will be removed in a later major version.
+
+## Backup: exclude the store
+
+Keystore keys are never backed up or transferred to another device. A
+crossvault file restored by Auto Backup or device-to-device transfer can
+therefore never be decrypted: crossvault reports it as `keyInvalidated`
+(it never crashes and never wipes silently). Secrets should not leave the
+device anyway, so **exclude the crossvault files** from backup.
+
+A library cannot add backup rules to an app (they are attributes of the
+app's `<application>`), so add them to your app. Exclude, for every
+`sharedPreferencesName` you use (default `crossvault_secure_storage`):
+
+- `<name>_v2.xml`: the Keystore backend file;
+- `<name>.xml`: the 1.x file (until it is migrated).
+
+`android/app/src/main/AndroidManifest.xml`:
 
 ```xml
 <application
-    android:allowBackup="true"
     android:fullBackupContent="@xml/backup_rules"
-    android:dataExtractionRules="@xml/data_extraction_rules">
-    <!-- Your app content -->
-</application>
+    android:dataExtractionRules="@xml/data_extraction_rules"
+    ...>
 ```
 
-Create `android/app/src/main/res/xml/backup_rules.xml`:
+`android/app/src/main/res/xml/backup_rules.xml` (Android 11 and lower, and
+apps that target API 30 or lower):
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Include encrypted SharedPreferences -->
-    <include domain="sharedpref" path="crossvault_secure_storage.xml"/>
-    
-    <!-- Exclude master key (will be regenerated) -->
-    <exclude domain="sharedpref" path="_androidx_security_master_key_"/>
+    <exclude domain="sharedpref" path="crossvault_secure_storage_v2.xml"/>
+    <exclude domain="sharedpref" path="crossvault_secure_storage.xml"/>
 </full-backup-content>
 ```
 
-For Android 12+ (API 31+), also create `android/app/src/main/res/xml/data_extraction_rules.xml`:
+`android/app/src/main/res/xml/data_extraction_rules.xml` (Android 12+):
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <include domain="sharedpref" path="crossvault_secure_storage.xml"/>
-        <exclude domain="sharedpref" path="_androidx_security_master_key_"/>
+        <exclude domain="sharedpref" path="crossvault_secure_storage_v2.xml"/>
+        <exclude domain="sharedpref" path="crossvault_secure_storage.xml"/>
     </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="crossvault_secure_storage_v2.xml"/>
+        <exclude domain="sharedpref" path="crossvault_secure_storage.xml"/>
+    </device-transfer>
 </data-extraction-rules>
 ```
 
-### Option 2: Disable Auto Backup
+Notes:
 
-If you don't want automatic backups:
+- Only `<exclude>` lines: once a section has an `<include>`, everything
+  not included is excluded, so keep your own rules as they are and add
+  these lines. If your app already has these files, add the lines to them.
+- With a custom `sharedPreferencesName`, add both lines for each name.
+- `android:allowBackup="false"` also works, but turns off backup for the
+  whole app.
+- Check it with `adb shell bmgr backupnow <package>`, then
+  `adb shell pm clear <package>` and `adb shell bmgr restore <package>`:
+  no `crossvault_*` file should come back in `shared_prefs/`.
 
-```xml
-<application
-    android:allowBackup="false">
-    <!-- Your app content -->
-</application>
-```
+## Reading a value from Kotlin
 
-## How Auto Backup Works
+Native code in the app (a service, a broadcast receiver) can read the same
+items, see [STORAGE_LAYOUT.md](../crossvault/STORAGE_LAYOUT.md). Run it off
+the main thread; crossvault does not lock against such readers, so do not
+write from native code while Flutter may write the same store.
 
-### Backup Process
-
-1. **Automatic** - Android backs up data ~every 24 hours
-2. **Encrypted** - Data encrypted before upload to Google Drive
-3. **Incremental** - Only changed data is backed up
-4. **Quota** - Up to 25MB per app
-
-### Restore Process
-
-1. **Automatic** - When app is reinstalled on same device or new device
-2. **Same Google Account** - User must be signed in with same account
-3. **Master Key Regenerated** - New master key created in Keystore
-4. **Data Decrypted** - Backed up data decrypted with new key
-
-### Important Notes
-
-⚠️ **Master Key is NOT backed up** - It's regenerated on restore
-✅ **Encrypted data IS backed up** - SharedPreferences file is backed up
-✅ **Works across devices** - Restore on any device with same Google account
-⚠️ **Requires Google Play Services** - Not available on devices without GPS
-
-## Error Handling
-
-### Automatic Reset on Error
-
-When `resetOnError: true` (default), the plugin automatically handles:
-
-- **Device security changes** (lock screen added/removed)
-- **Key invalidation** (master key invalidated by system)
-- **Data corruption** (encrypted file corrupted)
-
-```dart
-AndroidOptions(
-  resetOnError: true,  // Auto-reset and recreate storage
-)
-```
-
-### Manual Error Handling
-
-When `resetOnError: false`, errors are thrown:
-
-```dart
-try {
-  await crossvault.setValue('key', 'value', 
-    options: AndroidOptions(resetOnError: false),
-  );
-} on PlatformException catch (e) {
-  if (e.code == 'STORAGE_ERROR') {
-    print('Storage error: ${e.message}');
-    // Handle manually
-  }
-}
-```
-
-## Security Features
-
-### Encryption
-
-- **Algorithm**: AES256-GCM for values, AES256-SIV for keys
-- **Key Storage**: Android Keystore (hardware-backed when available)
-- **Key Generation**: Cryptographically secure random
-- **Key Rotation**: Not supported (would require re-encryption)
-
-### Hardware Security
-
-On supported devices:
-- **TEE** (Trusted Execution Environment) - Secure processor
-- **SE** (Secure Element) - Dedicated security chip
-- **StrongBox** - Hardware security module (Android 9+)
-
-Check device support:
 ```kotlin
-val keyInfo = masterKey.keyInfo
-val isInsideSecureHardware = keyInfo.isInsideSecureHardware
-```
-
-### Data Protection
-
-- **At Rest**: Encrypted on device storage
-- **In Transit**: Encrypted when backed up to Google Drive
-- **In Memory**: Decrypted only when accessed
-- **On Uninstall**: Deleted (unless backed up)
-
-## Requirements
-
-- **Minimum SDK**: Android 6.0 (API 23)
-- **Target SDK**: Android 14 (API 34)
-- **Dependencies**: 
-  - `androidx.security:security-crypto:1.1.0-alpha06`
-
-## Limitations
-
-### Auto Backup Limitations
-
-- ❌ **Not real-time** - Backup happens ~every 24 hours
-- ❌ **25MB limit** - Per app quota
-- ❌ **Requires Google account** - User must be signed in
-- ❌ **Requires Google Play Services** - Not available on all devices
-- ❌ **User can disable** - Backup can be disabled in system settings
-
-### Encryption Limitations
-
-- ❌ **No key rotation** - Master key cannot be rotated
-- ❌ **No biometric binding** - Key not bound to biometrics
-- ❌ **No user authentication** - No PIN/password required
-
-## Comparison with iOS/macOS
-
-| Feature | Android | iOS/macOS |
-|---------|---------|-----------|
-| **Encryption** | AES256-GCM | AES256-GCM |
-| **Key Storage** | Android Keystore | iOS Keychain |
-| **Hardware Security** | TEE/SE/StrongBox | Secure Enclave |
-| **Auto Backup** | Google Drive | iCloud Keychain |
-| **Sync Between Devices** | Via backup | Real-time (iCloud) |
-| **Restore After Reinstall** | ✅ Yes | ✅ Yes |
-| **Requires Account** | Google | Apple ID |
-
-## Troubleshooting
-
-### "STORAGE_ERROR" on first access
-
-**Cause**: Failed to create EncryptedSharedPreferences
-
-**Solution**:
-1. Check minimum SDK is 23+
-2. Ensure device has lock screen enabled
-3. Try with `resetOnError: true`
-
-### Data lost after device security change
-
-**Cause**: Master key invalidated when lock screen removed
-
-**Solution**:
-- Enable Auto Backup to restore data
-- Or use `resetOnError: true` to recreate storage
-
-### Backup not working
-
-**Cause**: Auto Backup disabled or not configured
-
-**Solution**:
-1. Check `android:allowBackup="true"` in manifest
-2. Verify backup rules XML exists
-3. Ensure user has Google account
-4. Check device has Google Play Services
-
-### Data not restored after reinstall
-
-**Cause**: Different Google account or backup not completed
-
-**Solution**:
-1. Sign in with same Google account
-2. Wait for backup to complete (~24 hours)
-3. Check backup quota not exceeded
-
-## Best Practices
-
-### 1. Use Default Settings
-
-```dart
-// Simple and secure
-final crossvault = Crossvault();
-await crossvault.setValue('key', 'value');
-```
-
-### 2. Enable Auto Backup
-
-Configure backup rules for automatic restore after reinstall.
-
-### 3. Handle Errors Gracefully
-
-```dart
-try {
-  await crossvault.setValue('key', 'value');
-} catch (e) {
-  // Log error and inform user
+fun readCrossvault(context: Context, key: String, store: String = "crossvault_secure_storage"): String? {
+    val stored = context.getSharedPreferences("${store}_v2", Context.MODE_PRIVATE)
+        .getString(key, null) ?: return null
+    val bytes = Base64.decode(stored, Base64.NO_WRAP)
+    require(bytes[0].toInt() == 1) { "unknown format" }
+    val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    val secretKey = keyStore.getKey("crossvault:$store", null) as SecretKey
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, bytes, 1, 12))
+    cipher.updateAAD(key.toByteArray(Charsets.UTF_8))
+    return String(cipher.doFinal(bytes, 13, bytes.size - 13), Charsets.UTF_8)
 }
 ```
 
-### 4. Don't Store Large Data
+## Learn more
 
-- Keep values small (< 1KB recommended)
-- Use for tokens, keys, passwords only
-- Not suitable for large files or databases
-
-### 5. Test Backup/Restore
-
-```bash
-# Force backup
-adb shell bmgr backupnow <package_name>
-
-# List backups
-adb shell bmgr list transports
-
-# Restore from backup
-adb shell bmgr restore <package_name>
-```
-
-## Learn More
-
-- [Android Keystore System](https://developer.android.com/training/articles/keystore)
-- [EncryptedSharedPreferences](https://developer.android.com/reference/androidx/security/crypto/EncryptedSharedPreferences)
-- [Auto Backup](https://developer.android.com/guide/topics/data/autobackup)
-- [Data Extraction Rules](https://developer.android.com/about/versions/12/backup-restore)
+- [Android Keystore system](https://developer.android.com/privacy-and-security/keystore)
+- [Auto Backup](https://developer.android.com/identity/data/autobackup)
+- [Backup and restore on Android 12](https://developer.android.com/about/versions/12/behavior-changes-12#backup-restore)
 
 [1]: ../crossvault
 [2]: https://flutter.dev/to/endorsed-federated-plugin

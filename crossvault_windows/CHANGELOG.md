@@ -1,3 +1,33 @@
+## 2.0.0
+
+* **Breaking:** requires crossvault_platform_interface 2.0.0; the Dart class
+  now extends `MethodChannelCrossvault`, sends every option with its
+  default and reports errors as `CrossvaultException`.
+* Full MIT license text (#13).
+
+* **Breaking:** values are stored as DPAPI-encrypted files under
+  `%LOCALAPPDATA%\<CompanyName>\<ProductName>\crossvault\<prefix>`
+  (`WindowsStorageBackend.dpapiFile`), one file per key, written atomically.
+  No more 2560-byte limit; nothing roams (#9).
+* Values written by 1.x to Credential Manager, including TPM-protected
+  ones and those under `io.alexmelnyk.crossvault:`, move to the file store
+  on first read, after a verified copy (`migrateFromCredentialManager`,
+  #9).
+* `WindowsStorageBackend.credentialManager` keeps the 1.x format; a value
+  over 2560 bytes throws `valueTooLarge` instead of a generic error (#9).
+* **Breaking:** `WindowsPersist.enterprise` is rejected (#9).
+* TPM rewritten: one key per app and store, a random AES-256-GCM key per
+  value wrapped with RSA-OAEP, no size limit. A missing TPM, a lost key or a
+  damaged value throws; no silent fallback to DPAPI and never `""` (#10).
+* `readAll` and `deleteAll` with a key prefix (#11).
+* Errors use the `CrossvaultErrorCode` names with `nativeStatus` and
+  `nativeType` (#14).
+* Operations are serialized per store across the process, and across
+  processes with a lock file (#15).
+* The native side reads the store namespace from the `namespace` argument.
+* C++ unit tests (GoogleTest), including migration of items written by the
+  1.x plugin.
+
 ## 1.0.0
 
 * 🎉 Initial stable release

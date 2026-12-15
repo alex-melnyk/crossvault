@@ -1,232 +1,206 @@
 <div align="center">
   <img src="logo.svg" alt="Crossvault Logo" width="200"/>
-  
+
   # Crossvault
-  
-  **Secure cross-platform vault for Flutter**
-  
+
+  **Secure storage for Flutter on iOS, macOS, Android and Windows**
+
   [![pub package](https://img.shields.io/pub/v/crossvault.svg)](https://pub.dev/packages/crossvault)
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-  
-  A unified API for secure storage across Android, iOS, macOS, and Windows.
 </div>
 
 ---
 
-## 📦 Packages
+Crossvault stores small secrets (tokens, keys, database passphrases) in the
+platform's own key store. The defaults keep every value on the device and
+never lose a value without telling the app.
 
-This repository contains multiple packages that work together to provide a federated plugin architecture:
+| Platform | Storage | Default protection |
+|---|---|---|
+| iOS | Keychain generic passwords | `afterFirstUnlockThisDeviceOnly`, no iCloud sync |
+| macOS | Data-protection Keychain | `afterFirstUnlockThisDeviceOnly`, no iCloud sync |
+| Android | AES-256-GCM, key in Android Keystore | key never leaves Keystore; store excluded from backup |
+| Windows | DPAPI-encrypted files in `%LOCALAPPDATA%` | per user, does not roam |
 
-| Package | Description | Version |
-|---------|-------------|---------|
-| [crossvault_platform_interface](../crossvault_platform_interface) | Common platform interface | 1.0.0 |
-| [crossvault_android](../crossvault_android) | Android implementation | 1.0.0 |
-| [crossvault_ios](../crossvault_ios) | iOS implementation | 1.0.0 |
-| [crossvault_macos](../crossvault_macos) | macOS implementation | 1.0.0 |
-| [crossvault_windows](../crossvault_windows) | Windows implementation | 1.0.0 |
+> 2.0 changes defaults and error handling. Coming from 1.x? Read
+> [MIGRATION.md](MIGRATION.md).
 
-## ✨ Features
-
-- 🔐 **Secure Storage**: Platform-native secure storage mechanisms
-  - iOS/macOS: Keychain Services with Secure Enclave
-  - Android: EncryptedSharedPreferences with Keystore
-  - Windows: Credential Manager with DPAPI
-- 🛡️ **Hardware Security**: Optional hardware-backed encryption
-  - iOS/macOS: Secure Enclave (always)
-  - Android: TEE/SE/StrongBox (when available)
-  - Windows: TPM (Trusted Platform Module) - optional
-- 🔄 **Cross-platform API**: Unified API across all platforms
-- 🎯 **Type-safe Configuration**: Platform-specific options with type safety
-- 🌐 **Keychain Sharing**: iOS/macOS support for sharing data between apps
-- ☁️ **iCloud Sync**: Real-time iCloud Keychain synchronization (iOS/macOS)
-- 📦 **Auto Backup**: Automatic backup to Google Drive (Android)
-- 🏗️ **Federated Architecture**: Clean separation of platform implementations
-
-## 🚀 Quick Start
-
-### Installation
-
-Add `crossvault` to your `pubspec.yaml`:
+## Install
 
 ```yaml
 dependencies:
-  crossvault: ^1.0.0
+  crossvault: ^2.0.0
 ```
 
-### Basic Usage
+## Use
 
 ```dart
 import 'package:crossvault/crossvault.dart';
 
-final crossvault = Crossvault();
+final vault = Crossvault();
 
-// Store a value
-await crossvault.setValue('api_token', 'secret_value');
+await vault.setValue('api_token', token);
+final value = await vault.getValue('api_token'); // null if missing
+final exists = await vault.existsKey('api_token');
+await vault.deleteValue('api_token');
 
-// Retrieve a value
-final token = await crossvault.getValue('api_token');
-print('Token: $token');
+// Groups of keys
+await vault.setValue('account:42:token', token);
+await vault.setValue('account:42:db_key', dbKey);
+final account = await vault.readAll(prefix: 'account:42:');
+await vault.deleteAll(prefix: 'account:42:');
 
-// Check if key exists
-final exists = await crossvault.existsKey('api_token');
-
-// Delete a value
-await crossvault.deleteValue('api_token');
-
-// Delete all values
-await crossvault.deleteAll();
+// Everything in this store
+final all = await vault.readAll();
+await vault.deleteAll();
 ```
 
-### Global Configuration (Recommended)
+## Errors
 
-Initialize Crossvault once at app startup with settings for all platforms:
+Every method throws only `CrossvaultException`. `getValue` returns `null`
+only when the key does not exist: a value that exists but cannot be read
+throws, so the app never mistakes "locked" or "broken" for "missing".
 
 ```dart
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  
-  // Configure all platforms at once
-  await Crossvault.init(
-    config: CrossvaultConfig(
-      ios: IOSOptions(
-        accessGroup: 'io.alexmelnyk.crossvault.shared',
-        synchronizable: true,  // Enable iCloud Keychain sync
-        accessibility: IOSAccessibility.afterFirstUnlock,
-      ),
-      macos: MacOSOptions(
-        accessGroup: 'io.alexmelnyk.crossvault.shared',
-        synchronizable: true,  // Enable iCloud Keychain sync
-        accessibility: MacOSAccessibility.afterFirstUnlock,
-      ),
-      android: AndroidOptions(
-        sharedPreferencesName: 'my_secure_prefs',
-        resetOnError: true,  // Auto-reset on decryption error
-      ),
-      windows: WindowsOptions(
-        prefix: 'crossvault',
-        persist: WindowsPersist.localMachine,
-      ),
-    ),
-  );
-  
-  runApp(MyApp());
+try {
+  final passphrase = await vault.getValue('db_passphrase');
+} on CrossvaultException catch (e) {
+  switch (e.code) {
+    case CrossvaultErrorCode.deviceLocked:
+      // Still there. Retry after the user unlocks the device.
+      break;
+    case CrossvaultErrorCode.keyInvalidated:
+    case CrossvaultErrorCode.dataCorrupted:
+      // Gone for good. Sign the user in again.
+      break;
+    default:
+      rethrow;
+  }
 }
-
-// Now use Crossvault anywhere - it automatically uses the right platform config
-final crossvault = Crossvault();
-await crossvault.setValue('key', 'value');  // Uses platform-specific config
 ```
 
-**Note:** Configure iCloud for iOS/macOS and Auto Backup for Android. See setup guides below.
+| Code | Meaning |
+|---|---|
+| `itemNotFound` | An operation that needs an existing item found none |
+| `authFailed` | User authentication failed or was cancelled |
+| `deviceLocked` | The device is locked; the value still exists |
+| `keystoreUnavailable` | The key store or secure hardware cannot be used right now |
+| `keyInvalidated` | The encryption key is gone; stored values cannot be decrypted |
+| `dataCorrupted` | A stored value cannot be decrypted or decoded |
+| `storageFull` | The disk or store is full |
+| `valueTooLarge` | The value is too large for the selected backend |
+| `missingEntitlement` | The app lacks the entitlement or signing the store needs (Apple) |
+| `invalidArgument` | Bad key, value or option combination |
+| `unsupported` | Not supported on this platform |
+| `unknown` | Anything else; see `nativeStatus` |
 
-### Per-Method Configuration
+## Configure
 
-Override global configuration for specific operations:
+Set options once at start-up; each call can override single fields.
 
 ```dart
-// Global config is used by default
-await crossvault.setValue('normal_key', 'value');
+await Crossvault.init(
+  config: const CrossvaultConfig(
+    ios: IOSOptions(
+      service: 'com.example.app',
+      accessGroup: 'ABCDE12345.com.example.shared', // optional
+    ),
+    macos: MacOSOptions(service: 'com.example.app'),
+    android: AndroidOptions(sharedPreferencesName: 'example_vault'),
+    windows: WindowsOptions(prefix: 'example_vault'),
+  ),
+);
 
-// Override for specific operation
-await crossvault.setValue(
-  'temp_key',
-  'temp_value',
-  options: IOSOptions(
-    synchronizable: false,  // Don't sync this one
+await vault.setValue(
+  'session',
+  json,
+  config: const CrossvaultConfig(
+    ios: IOSOptions(accessibility: IOSAccessibility.whenUnlockedThisDeviceOnly),
   ),
 );
 ```
 
-## 🏗️ Architecture
+| Option | Default | Notes |
+|---|---|---|
+| `IOSOptions.service` / `MacOSOptions.service` | `io.alexmelnyk.crossvault` | `flutter_secure_storage_service` reads items written by flutter_secure_storage |
+| `accessGroup` | `null` | Shares items with your other apps and extensions |
+| `accessibility` | `afterFirstUnlockThisDeviceOnly` | `*ThisDeviceOnly` values never leave the device |
+| `synchronizable` | `false` | `true` syncs through iCloud Keychain; not allowed with `*ThisDeviceOnly` |
+| `MacOSOptions.useDataProtectionKeychain` | `true` | Needs a signed app; unsigned builds get `missingEntitlement` |
+| `MacOSOptions.migrateFromFileKeychain` | `true` | Moves 1.x items from the login keychain |
+| `AndroidOptions.sharedPreferencesName` | `crossvault_secure_storage` | Each name is a separate store with its own key |
+| `AndroidOptions.resetOnError` | `false` | `true` wipes a store whose key is gone, and still throws |
+| `AndroidOptions.backend` | `keystore` | `encryptedSharedPreferences` keeps the 1.x format |
+| `AndroidOptions.migrateFromEncryptedSharedPreferences` | `true` | Moves 1.x data into the Keystore backend |
+| `WindowsOptions.prefix` | `crossvault` | Store namespace |
+| `WindowsOptions.backend` | `dpapiFile` | `credentialManager` keeps the 1.x format (about 1280 characters per value) |
+| `WindowsOptions.migrateFromCredentialManager` | `true` | Moves 1.x Credential Manager entries |
+| `WindowsOptions.storageDirectory` | `null` | Absolute path; default under `%LOCALAPPDATA%` |
+| `WindowsOptions.useTPM` | `false` | Throws if the TPM is not usable; no silent fallback |
 
-This plugin follows Flutter's federated plugin architecture, which provides:
+## Guarantees
 
-- **Separation of concerns**: Each platform has its own package
-- **Independent versioning**: Platform implementations can be updated independently
-- **Better maintainability**: Easier to test and maintain platform-specific code
-- **Flexibility**: Users can depend on specific platform implementations if needed
+- Values stay on the device unless you opt in (`synchronizable: true`).
+- No silent data loss: errors are thrown, `resetOnError` is off by default,
+  and even when it is on the call still throws with `storeReset == true`.
+- Calls from all `Crossvault` instances in an isolate run one at a time, in
+  call order. The native side serializes calls from all isolates and engines
+  in the process.
+- `setValue` completes after the value is durably stored.
+- Native code in the host app can read the same items: the storage layout is
+  a stable contract, see [STORAGE_LAYOUT.md](STORAGE_LAYOUT.md).
 
-### How it works
+## Platform setup
 
+- **iOS:** add `keychain-access-groups` to the entitlements only if you use
+  `accessGroup`.
+- **macOS:** sign the app (the data-protection keychain needs an
+  application identifier); add `keychain-access-groups` when you use
+  `accessGroup`. Quick guide: [IOS_MACOS_SETUP_QUICK.md](IOS_MACOS_SETUP_QUICK.md).
+- **Android:** exclude the crossvault files from Auto Backup and device
+  transfer. A restored copy can never be decrypted, because Keystore keys
+  are not backed up.
+- **Windows:** nothing to set up.
+
+Details are in each platform package's README:
+[iOS](../crossvault_ios/README.md),
+[macOS](../crossvault_macos/README.md),
+[Android](../crossvault_android/README.md),
+[Windows](../crossvault_windows/README.md).
+
+## Testing your app
+
+Use the in-memory fake:
+
+```dart
+import 'package:crossvault_platform_interface/testing.dart';
+
+setUp(() {
+  CrossvaultPlatform.instance = FakeCrossvaultPlatform();
+});
 ```
-┌─────────────────┐
-│   Your App      │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│   crossvault    │  ◄── App-facing API
-└────────┬────────┘
-         │
-         ▼
-┌──────────────────────────┐
-│ crossvault_platform_     │  ◄── Common interface
-│      interface           │
-└────────┬─────────────────┘
-         │
-    ┌────┴────┬────────┬────────┬─────────┐
-    ▼         ▼        ▼        ▼         ▼
-┌────────┐ ┌─────┐ ┌───────┐ ┌─────────┐
-│Android │ │ iOS │ │ macOS │ │ Windows │  ◄── Platform implementations
-└────────┘ └─────┘ └───────┘ └─────────┘
-```
 
-## 🛠️ Development
+## Packages
 
-### Prerequisites
+| Package | Description |
+|---|---|
+| [crossvault](.) | App-facing API |
+| [crossvault_platform_interface](../crossvault_platform_interface) | Shared interface, options, errors and method-channel contract |
+| [crossvault_android](../crossvault_android) | Android implementation |
+| [crossvault_ios](../crossvault_ios) | iOS implementation |
+| [crossvault_macos](../crossvault_macos) | macOS implementation |
+| [crossvault_windows](../crossvault_windows) | Windows implementation |
 
-- Flutter SDK (^3.3.0)
-- Dart SDK (^3.9.2)
+## Development
 
-### Building
-
-Each package can be built independently:
+From the repository root:
 
 ```bash
-# Build platform interface
-cd crossvault_platform_interface
-flutter pub get
-
-# Build Android implementation
-cd ../crossvault_android
-flutter pub get
-
-# Build main package
-cd ../crossvault
-flutter pub get
+bash tool/link_local_packages.sh   # resolve the packages from this checkout
+cd crossvault && flutter test
+cd example && flutter test integration_test -d <device>
 ```
 
-### Testing
+## License
 
-Run the example app:
-
-```bash
-cd crossvault/example
-flutter run
-```
-
-## 📚 Setup Guides
-
-### Quick Reference Guides
-- [iOS/macOS iCloud Sync Quick Setup](IOS_MACOS_ICLOUD_SYNC_QUICK.md) - Real-time sync setup
-- [Android Auto Backup Quick Setup](ANDROID_SETUP_QUICK.md) - Backup configuration
-- [Windows Credential Manager Quick Setup](WINDOWS_SETUP_QUICK.md) - DPAPI and TPM setup
-
-### Detailed Platform Guides
-- [iOS iCloud Sync Setup](example/ios/SETUP_ICLOUD_SYNC.md)
-- [macOS iCloud Sync Setup](example/macos/SETUP_ICLOUD_SYNC.md)
-- [Android Auto Backup Setup](example/android/SETUP_AUTO_BACKUP.md)
-
-### Platform READMEs
-- [iOS Plugin README](../crossvault_ios/README.md)
-- [macOS Plugin README](../crossvault_macos/README.md)
-- [Android Plugin README](../crossvault_android/README.md)
-- [Windows Plugin README](../crossvault_windows/README.md)
-
-## 📝 License
-
-MIT License
-
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
+MIT, see [LICENSE](LICENSE).

@@ -1,59 +1,119 @@
+import 'package:crossvault_platform_interface/src/channel_contract.dart';
+import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:crossvault_platform_interface/src/options/ios_accessibility.dart';
 
-/// Options for iOS platform.
+/// Options for iOS (Keychain, `kSecClassGenericPassword`).
 ///
-/// Provides configuration for iOS Keychain operations.
+/// One item is identified by ([service], key, [accessGroup]). See
+/// STORAGE_LAYOUT.md for the exact attributes.
+///
+/// Defaults:
+///
+/// | Field | Default |
+/// |---|---|
+/// | [service] | `io.alexmelnyk.crossvault` ([defaultService], same as 1.x) |
+/// | [accessGroup] | `null` (the app's default access group) |
+/// | [accessibility] | [IOSAccessibility.afterFirstUnlockThisDeviceOnly] |
+/// | [synchronizable] | `false` |
+///
+/// To read items written by `flutter_secure_storage`, use
+/// `service: 'flutter_secure_storage_service'` and the same access group.
 class IOSOptions extends CrossvaultOptions {
-  /// Creates iOS-specific options.
-  ///
-  /// [accessGroup] The Keychain access group identifier for sharing data
-  /// between apps with the same Team ID. Format: `$(AppIdentifierPrefix)com.yourcompany.shared`
-  ///
-  /// [synchronizable] Whether to sync this item with iCloud Keychain.
-  /// Defaults to `false`.
-  ///
-  /// [accessibility] The accessibility level for the keychain item.
-  /// See [IOSAccessibility] for available options.
+  /// Creates iOS options. Omitted fields use the defaults above.
   const IOSOptions({
+    String? service,
     this.accessGroup,
-    this.synchronizable = false,
-    this.accessibility = IOSAccessibility.afterFirstUnlock,
-  });
+    bool? synchronizable,
+    IOSAccessibility? accessibility,
+  })  : _service = service,
+        _synchronizable = synchronizable,
+        _accessibility = accessibility;
 
-  /// The Keychain access group identifier.
+  /// Keychain service used when none is given (the 1.x value).
+  static const String defaultService = 'io.alexmelnyk.crossvault';
+
+  /// Accessibility used when none is given.
+  static const IOSAccessibility defaultAccessibility =
+      IOSAccessibility.afterFirstUnlockThisDeviceOnly;
+
+  final String? _service;
+  final bool? _synchronizable;
+  final IOSAccessibility? _accessibility;
+
+  /// The Keychain service (`kSecAttrService`). Every item of a store shares
+  /// it; `readAll` and `deleteAll` only see items of this service.
+  String get service => _service ?? defaultService;
+
+  /// The Keychain access group (`kSecAttrAccessGroup`) for sharing items
+  /// between apps and extensions of the same team, for example
+  /// `ABCDE12345.com.example.shared`. Must be listed in the app's
+  /// `keychain-access-groups` entitlement.
   ///
-  /// This allows sharing keychain items between apps with the same Team ID.
-  /// Must be configured in your app's entitlements.
-  ///
-  /// Example: `io.alexmelnyk.crossvault.shared`
+  /// `null` uses the app's default access group.
   final String? accessGroup;
 
-  /// Whether to synchronize this item with iCloud Keychain.
+  /// Whether new writes are synced through iCloud Keychain
+  /// (`kSecAttrSynchronizable`). Defaults to `false`.
   ///
-  /// When `true`, the item will be synced across all devices signed in
-  /// with the same iCloud account.
-  final bool synchronizable;
+  /// Synced items leave the device. Do not enable it for keys or database
+  /// passphrases. Cannot be combined with a `ThisDeviceOnly` accessibility.
+  bool get synchronizable => _synchronizable ?? false;
 
-  /// The accessibility level for the keychain item.
-  ///
-  /// Determines when the keychain item can be accessed.
-  final IOSAccessibility accessibility;
+  /// When the item can be read (`kSecAttrAccessible`). Applied on every
+  /// write, so rewriting a 1.x item moves it to the new class.
+  IOSAccessibility get accessibility => _accessibility ?? defaultAccessibility;
 
   @override
   IOSOptions merge(CrossvaultOptions? other) {
-    if (other == null || other is! IOSOptions) {
-      return this;
-    }
+    if (other is! IOSOptions) return this;
     return IOSOptions(
+      service: other._service ?? _service,
       accessGroup: other.accessGroup ?? accessGroup,
-      synchronizable: other.synchronizable,
-      accessibility: other.accessibility,
+      synchronizable: other._synchronizable ?? _synchronizable,
+      accessibility: other._accessibility ?? _accessibility,
     );
   }
 
   @override
-  String toString() {
-    return 'IOSOptions(accessGroup: $accessGroup, synchronizable: $synchronizable, accessibility: $accessibility)';
+  Map<String, Object?> toChannelArguments() => {
+        CrossvaultChannel.argService: service,
+        CrossvaultChannel.argAccessGroup: accessGroup,
+        CrossvaultChannel.argAccessibility: accessibility.name,
+        CrossvaultChannel.argSynchronizable: synchronizable,
+      };
+
+  @override
+  void validate() {
+    if (service.isEmpty) {
+      throw const CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'IOSOptions.service must not be empty.',
+      );
+    }
+    if (synchronizable && accessibility.isThisDeviceOnly) {
+      throw CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'IOSOptions.synchronizable cannot be combined with '
+            '${accessibility.name}.',
+      );
+    }
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is IOSOptions &&
+      other.service == service &&
+      other.accessGroup == accessGroup &&
+      other.synchronizable == synchronizable &&
+      other.accessibility == accessibility;
+
+  @override
+  int get hashCode =>
+      Object.hash(service, accessGroup, synchronizable, accessibility);
+
+  @override
+  String toString() => 'IOSOptions(service: $service, '
+      'accessGroup: $accessGroup, synchronizable: $synchronizable, '
+      'accessibility: ${accessibility.name})';
 }

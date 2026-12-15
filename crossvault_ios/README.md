@@ -1,355 +1,141 @@
 # crossvault_ios
 
-The iOS implementation of [`crossvault`][1].
+The iOS implementation of [`crossvault`][1]. Values are stored as Keychain
+generic passwords. By default they never leave the device: accessibility
+`afterFirstUnlockThisDeviceOnly`, no iCloud Keychain sync.
 
-## Features
+This package is [endorsed][2]: depend on `crossvault` and it is included
+automatically. Add it to your `pubspec.yaml` only if you import it directly.
 
-- ✅ Secure storage using iOS Keychain Services
-- ✅ Support for Keychain Access Groups (sharing between apps)
-- ✅ iCloud Keychain synchronization support
-- ✅ Pure Swift implementation
-- ✅ Comprehensive error handling
+## What is stored
 
-## Usage
+One generic password per key (`kSecClassGenericPassword`):
 
-This package is [endorsed][2], which means you can simply use `crossvault`
-normally. This package will be automatically included in your app when you do,
-so you do not need to add it to your `pubspec.yaml`.
+| Attribute | Value |
+|---|---|
+| `kSecAttrService` | `IOSOptions.service`, default `io.alexmelnyk.crossvault` |
+| `kSecAttrAccount` | the key |
+| `kSecAttrAccessGroup` | `IOSOptions.accessGroup`, or the app's default group |
+| `kSecValueData` | the value as UTF-8 |
+| `kSecAttrAccessible` | `IOSOptions.accessibility`, default `afterFirstUnlockThisDeviceOnly` |
+| `kSecAttrSynchronizable` | `IOSOptions.synchronizable`, default `false` |
 
-However, if you `import` this package to use any of its APIs directly, you
-should add it to your `pubspec.yaml` as usual.
+The layout is a stable contract; native code in the app or in an extension
+can read the same items. See [STORAGE_LAYOUT.md][3].
 
-## Usage Modes
+The Keychain encrypts items with keys protected by the device passcode.
+Stored values are not kept in the Secure Enclave: only keys created with
+`kSecAttrTokenIDSecureEnclave` are, and crossvault does not create any.
 
-Crossvault iOS supports two modes of operation:
-
-### 1. **Private Mode (Default)** - No Access Group
-
-Data is stored privately for your app only. No additional setup required.
-
-```dart
-// No configuration needed
-final crossvault = Crossvault();
-await crossvault.setValue('api_token', 'secret_value');
-
-// Or explicitly without access group
-await crossvault.setValue(
-  'api_token',
-  'secret_value',
-  options: IOSOptions(),  // No accessGroup specified
-);
-```
-
-**Use this when:**
-- You don't need to share data between apps
-- You want the simplest setup
-- You're building a single app
-
-### 2. **Shared Mode** - With Access Group
-
-Data can be shared between apps with the same Team ID, or between your app and its extensions.
+## Options
 
 ```dart
 await Crossvault.init(
-  options: IOSOptions(
-    accessGroup: 'io.alexmelnyk.crossvault.shared',
+  config: const CrossvaultConfig(
+    ios: IOSOptions(
+      service: 'com.example.app',                     // kSecAttrService
+      accessGroup: 'ABCDE12345.com.example.shared',   // optional
+      accessibility: IOSAccessibility.afterFirstUnlockThisDeviceOnly,
+      synchronizable: false,
+    ),
   ),
 );
 ```
 
-**Use this when:**
-- You need to share data between multiple apps
-- You have app extensions (widgets, share extensions, etc.)
-- You want to sync data between your apps
+| Accessibility | Readable | Leaves the device (backup to another device, iCloud sync) |
+|---|---|---|
+| `afterFirstUnlockThisDeviceOnly` (default) | after the first unlock since boot, also in the background | no |
+| `whenUnlockedThisDeviceOnly` | only while unlocked | no |
+| `whenPasscodeSetThisDeviceOnly` | only while unlocked and a passcode is set; removing the passcode deletes the item | no |
+| `afterFirstUnlock` | after the first unlock since boot | yes |
+| `whenUnlocked` | only while unlocked | yes |
+| `always`, `alwaysThisDeviceOnly` | deprecated by Apple | |
 
-## Keychain Access Groups Setup
+Every write applies the configured accessibility and sync flag, also when
+it replaces an item written by 1.x or by another library. Items that are
+only read keep their class.
 
-**Note:** This setup is only required if you want to use **Shared Mode** with access groups. For private storage, skip this section.
+### iCloud Keychain sync (opt-in)
 
-To use Keychain Access Groups for sharing data between apps (or between your app and extensions), you need to configure entitlements.
+`synchronizable: true` makes new writes sync through iCloud Keychain to the
+user's other devices. It is off by default and is rejected together with a
+`*ThisDeviceOnly` class. Synced items leave the device, so do not sync keys
+or database passphrases. See [IOS_MACOS_SETUP_QUICK.md][4].
 
-### Step 1: Enable Keychain Sharing in Xcode
+Reads, updates and deletes find an item whatever its sync flag, so a key
+always maps to one item.
 
-1. Open your iOS project in Xcode: `ios/Runner.xcworkspace`
-2. Select your target (Runner)
-3. Go to **Signing & Capabilities**
-4. Click **+ Capability**
-5. Add **Keychain Sharing**
-6. Add your access group identifier (e.g., `$(AppIdentifierPrefix)io.alexmelnyk.crossvault.shared`)
+## Sharing with extensions and other apps
 
-### Step 2: Configure Entitlements
-
-Xcode will automatically create `ios/Runner/Runner.entitlements`. It should look like this:
+Set `accessGroup` and list the same group in the entitlements of every
+target that shares it (Xcode: **Signing & Capabilities → Keychain
+Sharing**):
 
 ```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>keychain-access-groups</key>
-    <array>
-        <string>$(AppIdentifierPrefix)io.alexmelnyk.crossvault.shared</string>
-    </array>
-</dict>
-</plist>
+<key>keychain-access-groups</key>
+<array>
+    <string>$(AppIdentifierPrefix)com.example.shared</string>
+</array>
 ```
 
-### Step 3: Use Access Groups in Your Code
+Pass the group with the team ID prefix in Dart:
+`IOSOptions(accessGroup: 'ABCDE12345.com.example.shared')`. A group that is
+not in the entitlements fails with `missingEntitlement`.
 
-#### Option 1: Global Configuration (Recommended)
+Without `accessGroup`, items go to the app's default group (the first
+`keychain-access-groups` entry, otherwise the app ID). Note that reads
+without `accessGroup` search every group the app can access.
 
-Initialize Crossvault once at app startup with your global configuration:
+## Moving from flutter_secure_storage
 
-```dart
-import 'package:crossvault/crossvault.dart';
-
-// In your main() or app initialization
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  
-  // Initialize with global iOS options
-  await Crossvault.init(
-    options: IOSOptions(
-      accessGroup: 'io.alexmelnyk.crossvault.shared',
-      synchronizable: true,
-      accessibility: IOSAccessibility.afterFirstUnlock,
-    ),
-  );
-  
-  runApp(MyApp());
-}
-
-// Now use Crossvault anywhere without specifying options
-final crossvault = Crossvault();
-
-// All operations use global configuration
-await crossvault.setValue('api_token', 'secret_value');
-final value = await crossvault.getValue('api_token');
-```
-
-#### Option 2: Per-Method Configuration
-
-Override global configuration for specific operations:
+flutter_secure_storage stores the same shape: a generic password with
+service `flutter_secure_storage_service` (its `accountName` option),
+account = key, value as UTF-8, and the access group from its `groupId`
+option. Read those items in place:
 
 ```dart
-import 'package:crossvault/crossvault.dart';
-
-final crossvault = Crossvault();
-
-// Use different options for specific call
-await crossvault.setValue(
-  'temp_token',
-  'temp_value',
-  options: IOSOptions(
-    synchronizable: false,  // Don't sync this one
-    accessibility: IOSAccessibility.whenUnlocked,
+const fss = CrossvaultConfig(
+  ios: IOSOptions(
+    service: 'flutter_secure_storage_service',
+    accessGroup: 'ABCDE12345.com.example.shared', // only if you set groupId
   ),
 );
-
-// Or use completely different access group
-await crossvault.setValue(
-  'shared_token',
-  'shared_value',
-  options: IOSOptions(
-    accessGroup: 'io.alexmelnyk.another.group',
-  ),
-);
+final token = await vault.getValue('token', config: fss);
+final everything = await vault.readAll(config: fss);
 ```
 
-#### Option 3: No Global Configuration
+Its items usually carry `kSecAttrAccessibleWhenUnlocked` (its default),
+which is not readable in the background and may move to another device.
+A `setValue` through crossvault rewrites the item with the configured
+class. The example app's integration test writes an item the way
+flutter_secure_storage does and reads it back.
 
-Use options on every call:
+## Errors
 
-```dart
-import 'package:crossvault/crossvault.dart';
+| Keychain status | `CrossvaultErrorCode` |
+|---|---|
+| `errSecItemNotFound` | none: `getValue` returns `null`, `existsKey` returns `false`, deletes succeed |
+| `errSecInteractionNotAllowed` (device locked) | `deviceLocked` |
+| `errSecAuthFailed`, `errSecUserCanceled`, `errSecInteractionRequired` | `authFailed` |
+| `errSecDecode`, value not UTF-8 | `dataCorrupted` |
+| `errSecMissingEntitlement` (-34018) | `missingEntitlement` |
+| `errSecParam`, bad options | `invalidArgument` |
+| `errSecDiskFull` | `storageFull` |
+| `errSecDataTooLarge` | `valueTooLarge` |
+| `errSecNotAvailable`, `errSecNoSuchKeychain` | `keystoreUnavailable` |
+| anything else | `unknown` |
 
-final crossvault = Crossvault();
+`CrossvaultException.nativeStatus` carries the OSStatus and `nativeType`
+is `NSOSStatusErrorDomain`. `existsKey` on a locked device throws
+`deviceLocked`; it never reports a locked item as missing.
 
-// Specify options for each operation
-await crossvault.setValue(
-  'api_token',
-  'secret_value',
-  options: IOSOptions(
-    accessGroup: 'io.alexmelnyk.crossvault.shared',
-    synchronizable: true,
-    accessibility: IOSAccessibility.whenUnlocked,
-  ),
-);
+## Threading
 
-final value = await crossvault.getValue(
-  'api_token',
-  options: IOSOptions(
-    accessGroup: 'io.alexmelnyk.crossvault.shared',
-  ),
-);
-```
+Keychain calls run on one serial background queue shared by every Flutter
+engine in the process, never on the main thread. Results are delivered on
+the main thread.
 
-## Comparison: Private vs Shared Mode
-
-| Feature | Private Mode (No Access Group) | Shared Mode (With Access Group) |
-|---------|-------------------------------|----------------------------------|
-| **Setup Required** | ❌ None | ✅ Xcode entitlements configuration |
-| **Data Sharing** | ❌ App-only | ✅ Between apps with same Team ID |
-| **App Extensions** | ❌ Cannot share | ✅ Can share with extensions |
-| **iCloud Sync** | ✅ Optional | ✅ Optional |
-| **Security** | 🔒 Highest (app-isolated) | 🔒 High (team-isolated) |
-| **Use Case** | Single app | Multiple apps or extensions |
-
-### Code Examples
-
-#### Private Mode (Simple)
-```dart
-// No setup needed
-final crossvault = Crossvault();
-await crossvault.setValue('token', 'value');
-```
-
-#### Shared Mode (Requires entitlements)
-```dart
-// Setup once
-await Crossvault.init(
-  options: IOSOptions(
-    accessGroup: 'io.alexmelnyk.crossvault.shared',
-  ),
-);
-
-// Use anywhere
-final crossvault = Crossvault();
-await crossvault.setValue('token', 'value');  // Shared with other apps
-```
-
-#### Mixed Mode (Both in same app)
-```dart
-// Global config for shared data
-await Crossvault.init(
-  options: IOSOptions(
-    accessGroup: 'io.alexmelnyk.crossvault.shared',
-  ),
-);
-
-final crossvault = Crossvault();
-
-// Shared data (uses global config)
-await crossvault.setValue('shared_token', 'value');
-
-// Private data (override to remove access group)
-await crossvault.setValue(
-  'private_token',
-  'value',
-  options: IOSOptions(),  // No accessGroup = private
-);
-```
-
-### Important Notes
-
-1. **Team ID Prefix**: The `$(AppIdentifierPrefix)` is automatically replaced with your Team ID by Xcode.
-
-2. **Same Team ID**: All apps sharing keychain data must be signed with the same Team ID.
-
-3. **Access Group Format**: 
-   - With prefix: `$(AppIdentifierPrefix)com.yourcompany.shared`
-   - Full format: `TEAM_ID.com.yourcompany.shared`
-
-4. **Without Access Group**: If you don't specify an access group, data is stored privately for your app only. This is the default and most secure option.
-
-5. **iCloud Sync**: Available in both modes via `synchronizable: true` option.
-
-## Security Features
-
-### Data Protection
-
-- Uses `kSecAttrAccessibleAfterFirstUnlock` by default
-- Data is encrypted by iOS Keychain
-- Survives app reinstalls (unless explicitly deleted)
-- Protected by device passcode/biometrics
-
-### Access Control
-
-You can customize access control by modifying the `kSecAttrAccessible` attribute in the Swift code:
-
-- `kSecAttrAccessibleWhenUnlocked` - Most secure, only when device is unlocked
-- `kSecAttrAccessibleAfterFirstUnlock` - Default, balanced security
-- `kSecAttrAccessibleAlways` - Least secure, always accessible
-- `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` - No iCloud sync
-- `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` - No iCloud sync
-
-## Error Handling
-
-The plugin throws `PlatformException` with the following error codes:
-
-- `INVALID_ARGUMENT` - Missing or invalid parameters
-- `KEYCHAIN_ERROR` - Keychain operation failed (includes OSStatus details)
-
-Example:
-
-```dart
-try {
-  await crossvault.setValue('key', 'value');
-} on PlatformException catch (e) {
-  if (e.code == 'KEYCHAIN_ERROR') {
-    print('Keychain error: ${e.message}');
-  }
-}
-```
-
-## FAQ
-
-### Do I need to configure entitlements?
-
-**No**, only if you want to use **Shared Mode** (access groups). For private storage, no configuration is needed.
-
-### Can I use both private and shared storage in the same app?
-
-**Yes!** Use global config for one mode, and override with `options` parameter for the other:
-
-```dart
-// Global: shared mode
-await Crossvault.init(
-  options: IOSOptions(accessGroup: 'shared.group'),
-);
-
-// Shared (uses global)
-await crossvault.setValue('shared_key', 'value');
-
-// Private (override)
-await crossvault.setValue(
-  'private_key',
-  'value',
-  options: IOSOptions(),  // No accessGroup = private
-);
-```
-
-### What happens if I specify an access group without configuring entitlements?
-
-The keychain operation will fail with an error. You must configure entitlements in Xcode if you want to use access groups.
-
-### Is private mode more secure than shared mode?
-
-**Yes**, slightly. Private mode isolates data to your app only, while shared mode allows access from other apps with the same Team ID and access group. Both are encrypted by iOS Keychain.
-
-### Can I share data between my app and widget extension?
-
-**Yes**, use **Shared Mode** with the same access group in both targets.
-
-## Troubleshooting
-
-### "Keychain operation failed" errors
-
-1. Check that your app is properly signed
-2. Verify entitlements are correctly configured (if using access groups)
-3. Ensure access group names match exactly
-4. Check that all apps use the same Team ID
-
-### Access Group not working
-
-1. Verify the access group is listed in entitlements
-2. Check that `$(AppIdentifierPrefix)` is used in entitlements
-3. Ensure both apps have the same access group configured
-4. Rebuild the app after changing entitlements
-
-### I don't want to use access groups, do I need to do anything?
-
-**No!** Just use Crossvault without specifying `accessGroup` in `IOSOptions`. Data will be stored privately for your app.
-
-[1]: ../crossvault
+[1]: https://pub.dev/packages/crossvault
 [2]: https://flutter.dev/to/endorsed-federated-plugin
+[3]: https://github.com/alex-melnyk/crossvault/blob/main/crossvault/STORAGE_LAYOUT.md
+[4]: https://github.com/alex-melnyk/crossvault/blob/main/crossvault/IOS_MACOS_SETUP_QUICK.md

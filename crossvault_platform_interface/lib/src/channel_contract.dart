@@ -1,0 +1,164 @@
+/// The method-channel contract between the Dart side and the native
+/// implementations.
+///
+/// Native code (Swift, Kotlin, C++) must use exactly these strings. Changing
+/// any of them is a breaking change for every platform package.
+///
+/// ## Channel
+///
+/// One `MethodChannel` named [name] (`crossvault`), standard codec.
+///
+/// ## Methods
+///
+/// Every call gets one argument map. The Dart side always sends every option
+/// key of the platform's options class with its default filled in, so
+/// natives do not need their own defaults; they should still fall back to
+/// the documented defaults if a key is absent.
+///
+/// | Method | Arguments | Result |
+/// |---|---|---|
+/// | [existsKey] | [argKey] + options | `bool`. `true` if an item exists, even if it cannot be decrypted. `false` only when the store says "not found"; any other failure is an error. |
+/// | [getValue] | [argKey] + options | `String?`. `null` only for a missing item. An empty string is a valid value and must round-trip. |
+/// | [setValue] | [argKey], [argValue] + options | `null`. Returns only after the value is durably stored. Creates or replaces the item. |
+/// | [deleteValue] | [argKey] + options | `null`. Succeeds when the item does not exist. |
+/// | [readAll] | optional [argKeyPrefix] + options | `Map<String, String>` of every item in the store whose key starts with the prefix (all items when absent/null). If any item cannot be read, fail with `dataCorrupted` / `keyInvalidated` and list the keys in [detailUnreadableKeys]; never drop them silently. |
+/// | [deleteAll] | optional [argKeyPrefix] + options | `null`. Deletes every item in the store whose key starts with the prefix (all items of the store when absent/null). Never touches other stores (other service, access group, preferences file or namespace). |
+///
+/// Prefix matching is a case-sensitive `startsWith` on the key string.
+///
+/// ## Options
+///
+/// See the option classes for meaning and defaults:
+///
+/// * iOS (`IOSOptions`): [argService], [argAccessGroup] (nullable),
+///   [argAccessibility], [argSynchronizable].
+/// * macOS (`MacOSOptions`): the iOS keys plus [argUseDataProtectionKeychain]
+///   and [argMigrateFromFileKeychain].
+/// * Android (`AndroidOptions`): [argSharedPreferencesName],
+///   [argResetOnError], [argBackend], [argMigrateFromEncryptedSharedPreferences].
+/// * Windows (`WindowsOptions`): [argNamespace], [argBackend],
+///   [argMigrateFromCredentialManager], [argStorageDirectory] (nullable),
+///   [argPersist], [argUseTPM].
+///
+/// Enum values are sent as their Dart `name` (for example
+/// `afterFirstUnlockThisDeviceOnly`, `keystore`, `dpapiFile`).
+///
+/// ## Errors
+///
+/// Natives report failures with an error whose code is a
+/// `CrossvaultErrorCode` name, a message, and optionally a details map with
+/// the `detail*` keys below.
+abstract final class CrossvaultChannel {
+  /// The method channel name.
+  static const String name = 'crossvault';
+
+  // Methods.
+
+  /// Method: does an item exist.
+  static const String existsKey = 'existsKey';
+
+  /// Method: read one value.
+  static const String getValue = 'getValue';
+
+  /// Method: write one value.
+  static const String setValue = 'setValue';
+
+  /// Method: delete one value.
+  static const String deleteValue = 'deleteValue';
+
+  /// Method: read every value, optionally filtered by key prefix.
+  static const String readAll = 'readAll';
+
+  /// Method: delete every value, optionally filtered by key prefix.
+  static const String deleteAll = 'deleteAll';
+
+  // Common arguments.
+
+  /// Argument (`String`): the item key. Non-empty, no control characters
+  /// (U+0000-U+001F, U+007F); validated on the Dart side.
+  static const String argKey = 'key';
+
+  /// Argument (`String`): the value to store.
+  static const String argValue = 'value';
+
+  /// Argument (`String?`): key prefix filter for [readAll] / [deleteAll].
+  static const String argKeyPrefix = 'keyPrefix';
+
+  // iOS / macOS arguments.
+
+  /// Argument (`String`): `kSecAttrService`.
+  static const String argService = 'service';
+
+  /// Argument (`String?`): `kSecAttrAccessGroup`.
+  static const String argAccessGroup = 'accessGroup';
+
+  /// Argument (`String`): `IOSAccessibility` / `MacOSAccessibility` name,
+  /// mapped to `kSecAttrAccessible*`.
+  static const String argAccessibility = 'accessibility';
+
+  /// Argument (`bool`): `kSecAttrSynchronizable` for writes.
+  static const String argSynchronizable = 'synchronizable';
+
+  /// Argument (`bool`, macOS): set `kSecUseDataProtectionKeychain`.
+  static const String argUseDataProtectionKeychain =
+      'useDataProtectionKeychain';
+
+  /// Argument (`bool`, macOS): move items found in the file-based keychain
+  /// into the data-protection keychain.
+  static const String argMigrateFromFileKeychain = 'migrateFromFileKeychain';
+
+  // Android arguments.
+
+  /// Argument (`String`): store name.
+  static const String argSharedPreferencesName = 'sharedPreferencesName';
+
+  /// Argument (`bool`): wipe the store on an unrecoverable key error.
+  static const String argResetOnError = 'resetOnError';
+
+  /// Argument (`String`): `AndroidStorageBackend` / `WindowsStorageBackend`
+  /// name.
+  static const String argBackend = 'backend';
+
+  /// Argument (`bool`): move items from the 1.x EncryptedSharedPreferences
+  /// file into the Keystore backend.
+  static const String argMigrateFromEncryptedSharedPreferences =
+      'migrateFromEncryptedSharedPreferences';
+
+  // Windows arguments.
+
+  /// Argument (`String`): store namespace (`WindowsOptions.prefix`).
+  ///
+  /// Named `prefix` in 1.x; renamed on the wire so it cannot be confused
+  /// with [argKeyPrefix].
+  static const String argNamespace = 'namespace';
+
+  /// Argument (`bool`): read legacy Credential Manager entries and move
+  /// them into the DPAPI file store.
+  static const String argMigrateFromCredentialManager =
+      'migrateFromCredentialManager';
+
+  /// Argument (`String?`): absolute directory for the DPAPI file store.
+  static const String argStorageDirectory = 'storageDirectory';
+
+  /// Argument (`String`): `WindowsPersist` name (Credential Manager backend
+  /// only).
+  static const String argPersist = 'persist';
+
+  /// Argument (`bool`): protect values with the TPM.
+  static const String argUseTPM = 'useTPM';
+
+  // Error details keys.
+
+  /// Error detail (`int`): OS status (OSStatus, Win32 error, HRESULT).
+  static const String detailNativeStatus = 'nativeStatus';
+
+  /// Error detail (`String`): native exception class or error domain.
+  static const String detailNativeType = 'nativeType';
+
+  /// Error detail (`List<String>`): keys `readAll` could not read.
+  static const String detailUnreadableKeys = 'unreadableKeys';
+
+  /// Error detail (`bool`): the store was wiped because `resetOnError` is
+  /// on.
+  static const String detailStoreReset = 'storeReset';
+}

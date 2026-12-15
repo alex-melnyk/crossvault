@@ -1,3 +1,28 @@
+## 2.0.0
+
+Breaking release: defaults now keep secrets on the device and never lose
+them silently. See [MIGRATION.md](MIGRATION.md).
+
+* **Breaking:** every method throws only `CrossvaultException` with a
+  `CrossvaultErrorCode` (#14).
+* **Breaking:** `getValue` returns `null` and `existsKey` returns `false`
+  only for a missing key; an unreadable value throws.
+* **Breaking:** keys must be non-empty and free of control characters.
+* **Breaking:** per-call options merge over the global ones field by field.
+* **Breaking:** new defaults: iOS/macOS `afterFirstUnlockThisDeviceOnly`,
+  no iCloud sync; Android `resetOnError: false`; Windows enterprise
+  persistence rejected.
+* New `readAll({prefix})` and `deleteAll({prefix})` (#11).
+* All calls in an isolate run one at a time, in call order (#15).
+* Storage layout documented as a stable contract:
+  [STORAGE_LAYOUT.md](STORAGE_LAYOUT.md) (#11).
+* Integration tests for the platform contract, run in CI on iOS, macOS,
+  Android and Windows (#12).
+* Full MIT license text (#13).
+* Removed the Secure Enclave, iCloud sync and Auto Backup claims (#2, #7).
+
+<!-- Native changes (#2-#10) are listed in the platform packages. -->
+
 ## 1.0.1
 
 * 📝 Updated README.md

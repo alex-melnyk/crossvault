@@ -1,6 +1,6 @@
 name: crossvault
-description: Secure cross-platform vault for Flutter using native storage (iOS Keychain, Android Keystore, Windows Credential Manager). Supports iCloud sync, Auto Backup, and TPM.
-version: 1.0.1
+description: "Secure storage for Flutter on iOS, macOS, Android and Windows: Keychain, Android Keystore and DPAPI. Device-only by default, typed errors, serialized operations."
+version: 2.0.0
 homepage: https://github.com/alex-melnyk/crossvault
 repository: https://github.com/alex-melnyk/crossvault/tree/main/crossvault
 issue_tracker: https://github.com/alex-melnyk/crossvault/issues
@@ -21,16 +21,16 @@ platforms:
 
 environment:
   sdk: ^3.6.0
-  flutter: '>=3.3.0'
+  flutter: '>=3.27.0'
 
 dependencies:
   flutter:
     sdk: flutter
-  crossvault_platform_interface: ^1.0.0
-  crossvault_android: ^1.0.0
-  crossvault_ios: ^1.0.0
-  crossvault_macos: ^1.0.0
-  crossvault_windows: ^1.0.0
+  crossvault_platform_interface: ^2.0.0
+  crossvault_android: ^2.0.0
+  crossvault_ios: ^2.0.0
+  crossvault_macos: ^2.0.0
+  crossvault_windows: ^2.0.0
 
 dev_dependencies:
   flutter_test:

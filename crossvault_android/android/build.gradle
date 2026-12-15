@@ -44,15 +44,19 @@ android {
     }
 
     defaultConfig {
+        // AES-GCM keys in AndroidKeyStore need API 23; Context.dataDir and
+        // deleteSharedPreferences need API 24.
         minSdk = 24
     }
 
     dependencies {
-        // AndroidX Security for EncryptedSharedPreferences
+        // Only for the 1.x EncryptedSharedPreferences format (migration and
+        // the opt-in legacy backend), used by the `legacy` package only.
         implementation("androidx.security:security-crypto:1.1.0-alpha06")
-        
-        testImplementation("org.jetbrains.kotlin:kotlin-test")
-        testImplementation("org.mockito:mockito-core:5.0.0")
+
+        testImplementation("org.jetbrains.kotlin:kotlin-test-junit5:$kotlin_version")
+        testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+        testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
     }
 
     testOptions {

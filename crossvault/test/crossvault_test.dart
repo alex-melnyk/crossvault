@@ -1,136 +1,279 @@
-import 'package:flutter_test/flutter_test.dart';
 import 'package:crossvault/crossvault.dart';
-import 'package:crossvault_platform_interface/crossvault_platform_interface.dart';
-import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:crossvault_platform_interface/testing.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
 
-class MockCrossvaultPlatform
-    with MockPlatformInterfaceMixin
-    implements CrossvaultPlatform {
-
-  @override
-  Future<bool> existsKey(String key, {CrossvaultOptions? options}) => Future.value(true);
-
-  @override
-  Future<String?> getValue(String key, {CrossvaultOptions? options}) => Future.value('test_value');
+/// A platform that does not extend MethodChannelCrossvault and leaks raw
+/// exceptions, to check the app-facing layer normalizes them.
+class _LeakyPlatform extends FakeCrossvaultPlatform {
+  Object? throwOnGet;
 
   @override
-  Future<void> setValue(String key, String value, {CrossvaultOptions? options}) => Future.value();
-
-  @override
-  Future<void> deleteValue(String key, {CrossvaultOptions? options}) => Future.value();
-
-  @override
-  Future<void> deleteAll({CrossvaultOptions? options}) => Future.value();
+  Future<String?> getValue(String key, {CrossvaultOptions? options}) async {
+    final error = throwOnGet;
+    if (error != null) throw error;
+    return super.getValue(key, options: options);
+  }
 }
 
+class _OldPlatform extends CrossvaultPlatform {}
+
 void main() {
-  final CrossvaultPlatform initialPlatform = CrossvaultPlatform.instance;
+  late FakeCrossvaultPlatform fake;
+  late Crossvault vault;
 
-  test('$MethodChannelCrossvault is the default instance', () {
-    expect(initialPlatform, isInstanceOf<MethodChannelCrossvault>());
+  setUp(() {
+    Crossvault.reset();
+    fake = FakeCrossvaultPlatform();
+    CrossvaultPlatform.instance = fake;
+    vault = Crossvault();
   });
 
-  group('Global configuration', () {
-    late MockCrossvaultPlatform fakePlatform;
+  tearDown(() {
+    Crossvault.reset();
+    debugDefaultTargetPlatformOverride = null;
+  });
 
-    setUp(() {
-      Crossvault.reset();
-      fakePlatform = MockCrossvaultPlatform();
-      CrossvaultPlatform.instance = fakePlatform;
+  group('operations', () {
+    test('set, get, exists, delete', () async {
+      await vault.setValue('k', 'v');
+      expect(await vault.getValue('k'), 'v');
+      expect(await vault.existsKey('k'), isTrue);
+      await vault.deleteValue('k');
+      expect(await vault.getValue('k'), isNull);
+      expect(await vault.existsKey('k'), isFalse);
     });
 
-    tearDown(() {
-      Crossvault.reset();
+    test('empty string is a value', () async {
+      await vault.setValue('k', '');
+      expect(await vault.getValue('k'), '');
     });
 
-    test('init and reset work correctly', () async {
-      // Init should not throw
-      await Crossvault.init(
-        config: CrossvaultConfig(
-          ios: IOSOptions(
-            accessGroup: 'test.group',
-            synchronizable: true,
-          ),
-        ),
+    test('readAll and deleteAll with prefix', () async {
+      await vault.setValue('account:1:token', 'a');
+      await vault.setValue('account:1:db', 'b');
+      await vault.setValue('account:2:token', 'c');
+      expect(await vault.readAll(prefix: 'account:1:'), {
+        'account:1:token': 'a',
+        'account:1:db': 'b',
+      });
+      await vault.deleteAll(prefix: 'account:1:');
+      expect(await vault.readAll(), {'account:2:token': 'c'});
+      expect(
+        fake.calls.where((c) => c.method == 'deleteAll').single.prefix,
+        'account:1:',
       );
-
-      // Reset should not throw
-      Crossvault.reset();
-    });
-
-    test('can call methods after init', () async {
-      await Crossvault.init(
-        config: CrossvaultConfig(
-          ios: IOSOptions(accessGroup: 'test.group'),
-        ),
-      );
-
-      final crossvault = Crossvault();
-      
-      // Should not throw
-      await crossvault.setValue('key', 'value');
-      final value = await crossvault.getValue('key');
-      expect(value, 'test_value');
-    });
-
-    test('can override global config in method call', () async {
-      await Crossvault.init(
-        config: CrossvaultConfig(
-          ios: IOSOptions(
-            accessGroup: 'global.group',
-            synchronizable: false,
-          ),
-        ),
-      );
-
-      final crossvault = Crossvault();
-      
-      // Should not throw when overriding
-      await crossvault.setValue(
-        'key',
-        'value',
-        config: CrossvaultConfig(
-          ios: IOSOptions(
-            accessGroup: 'override.group',
-            synchronizable: true,
-          ),
-        ),
-      );
+      await vault.deleteAll();
+      expect(await vault.readAll(), isEmpty);
     });
   });
 
-  group('Options merge', () {
-    test('IOSOptions merge works correctly', () {
-      final base = IOSOptions(
-        accessGroup: 'base.group',
-        synchronizable: false,
-        accessibility: IOSAccessibility.afterFirstUnlock,
-      );
-
-      final override = IOSOptions(
-        accessGroup: 'override.group',
-        synchronizable: true,
-        accessibility: IOSAccessibility.whenUnlocked,
-      );
-
-      final iosOptions = base.merge(override);
-      expect(iosOptions, isA<IOSOptions>());
-      expect(iosOptions.accessGroup, 'override.group');
-      expect(iosOptions.synchronizable, true);
-      expect(iosOptions.accessibility, IOSAccessibility.whenUnlocked);
+  group('configuration', () {
+    test('no configuration passes no options', () async {
+      await vault.getValue('k');
+      expect(fake.calls.single.options, isNull);
     });
 
-    test('IOSOptions merge with null returns original', () {
-      final base = IOSOptions(accessGroup: 'base.group');
-      final merged = base.merge(null);
-      expect(merged, same(base));
+    test('global options for the current platform are used', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await Crossvault.init(
+        config: const CrossvaultConfig(
+          ios: IOSOptions(service: 'svc'),
+          android: AndroidOptions(sharedPreferencesName: 'store'),
+        ),
+      );
+      await vault.setValue('k', 'v');
+      expect(fake.calls.single.options, const IOSOptions(service: 'svc'));
     });
 
-    test('IOSOptions merge with different type returns original', () {
-      final base = IOSOptions(accessGroup: 'base.group');
-      final android = AndroidOptions();
-      final merged = base.merge(android);
-      expect(merged, same(base));
+    test('per-call options merge over global options', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await Crossvault.init(
+        config: const CrossvaultConfig(
+          android: AndroidOptions(
+            sharedPreferencesName: 'store',
+            resetOnError: true,
+          ),
+        ),
+      );
+      await vault.getValue(
+        'k',
+        config: const CrossvaultConfig(
+          android: AndroidOptions(
+            backend: AndroidStorageBackend.encryptedSharedPreferences,
+          ),
+        ),
+      );
+      final options = fake.calls.single.options! as AndroidOptions;
+      expect(options.sharedPreferencesName, 'store');
+      expect(options.resetOnError, isTrue);
+      expect(options.backend, AndroidStorageBackend.encryptedSharedPreferences);
+    });
+
+    test('per-call options alone are used', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      await vault.readAll(
+        config: const CrossvaultConfig(windows: WindowsOptions(prefix: 'ns')),
+      );
+      expect(fake.calls.single.options, const WindowsOptions(prefix: 'ns'));
+    });
+
+    test('options for other platforms are not used', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await Crossvault.init(
+        config: const CrossvaultConfig(ios: IOSOptions(service: 'svc')),
+      );
+      await vault.deleteAll();
+      expect(fake.calls.single.options, isNull);
+    });
+
+    test('init, config and reset', () async {
+      const config = CrossvaultConfig(ios: IOSOptions(accessGroup: 'g'));
+      await Crossvault.init(config: config);
+      expect(Crossvault.config, same(config));
+      Crossvault.reset();
+      expect(Crossvault.config, isNull);
+    });
+  });
+
+  group('errors', () {
+    test('CrossvaultException passes through', () async {
+      fake.failNext(
+        const CrossvaultException(CrossvaultErrorCode.keyInvalidated),
+      );
+      await expectLater(
+        vault.getValue('k'),
+        throwsA(
+          isA<CrossvaultException>().having(
+            (e) => e.code,
+            'code',
+            CrossvaultErrorCode.keyInvalidated,
+          ),
+        ),
+      );
+    });
+
+    test('PlatformException is mapped', () async {
+      fake.failNext(PlatformException(code: 'deviceLocked'));
+      await expectLater(
+        vault.existsKey('k'),
+        throwsA(
+          isA<CrossvaultException>().having(
+            (e) => e.code,
+            'code',
+            CrossvaultErrorCode.deviceLocked,
+          ),
+        ),
+      );
+    });
+
+    test('MissingPluginException is unsupported', () async {
+      fake.failNext(MissingPluginException());
+      await expectLater(
+        vault.readAll(),
+        throwsA(
+          isA<CrossvaultException>().having(
+            (e) => e.code,
+            'code',
+            CrossvaultErrorCode.unsupported,
+          ),
+        ),
+      );
+    });
+
+    test('a platform without readAll reports unsupported', () async {
+      CrossvaultPlatform.instance = _OldPlatform();
+      await expectLater(
+        vault.readAll(),
+        throwsA(
+          isA<CrossvaultException>().having(
+            (e) => e.code,
+            'code',
+            CrossvaultErrorCode.unsupported,
+          ),
+        ),
+      );
+    });
+
+    test('other exceptions are unknown', () async {
+      final leaky = _LeakyPlatform()..throwOnGet = const FormatException('x');
+      CrossvaultPlatform.instance = leaky;
+      await expectLater(
+        vault.getValue('k'),
+        throwsA(
+          isA<CrossvaultException>().having(
+            (e) => e.code,
+            'code',
+            CrossvaultErrorCode.unknown,
+          ),
+        ),
+      );
+    });
+
+    test('invalid options are rejected', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await expectLater(
+        vault.setValue(
+          'k',
+          'v',
+          config: const CrossvaultConfig(
+            ios: IOSOptions(synchronizable: true),
+          ),
+        ),
+        throwsA(
+          isA<CrossvaultException>().having(
+            (e) => e.code,
+            'code',
+            CrossvaultErrorCode.invalidArgument,
+          ),
+        ),
+      );
+    });
+  });
+
+  group('serialization', () {
+    test('calls run one at a time, in call order', () async {
+      fake.delay = const Duration(milliseconds: 1);
+      final futures = <Future<Object?>>[];
+      for (var i = 0; i < 100; i++) {
+        futures
+          ..add(vault.setValue('k', '$i'))
+          ..add(vault.getValue('k'));
+      }
+      final results = await Future.wait(futures);
+      expect(fake.maxConcurrentCalls, 1);
+      for (var i = 0; i < 100; i++) {
+        expect(results[i * 2 + 1], '$i');
+      }
+      expect(Crossvault.queue.pending, 0);
+    });
+
+    test('different instances share the queue', () async {
+      fake.delay = const Duration(milliseconds: 1);
+      final other = Crossvault();
+      await Future.wait([
+        vault.setValue('a', '1'),
+        other.setValue('b', '2'),
+        vault.readAll(),
+        other.deleteAll(),
+      ]);
+      expect(fake.maxConcurrentCalls, 1);
+      expect(fake.calls.map((c) => c.method), [
+        'setValue',
+        'setValue',
+        'readAll',
+        'deleteAll',
+      ]);
+    });
+
+    test('a failed call does not block the next ones', () async {
+      fake.failNext(const CrossvaultException(CrossvaultErrorCode.unknown));
+      final failed = vault.setValue('k', 'v');
+      final next = vault.setValue('k', 'w');
+      await expectLater(failed, throwsA(isA<CrossvaultException>()));
+      await next;
+      expect(await vault.getValue('k'), 'w');
     });
   });
 }

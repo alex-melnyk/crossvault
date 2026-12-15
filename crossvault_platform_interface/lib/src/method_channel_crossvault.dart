@@ -1,29 +1,51 @@
-import 'package:crossvault_platform_interface/crossvault_platform_interface.dart';
+import 'package:crossvault_platform_interface/src/channel_contract.dart';
+import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
+import 'package:crossvault_platform_interface/src/crossvault_platform.dart';
+import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// An implementation of [CrossvaultPlatform] that uses method channels.
+/// An implementation of [CrossvaultPlatform] that uses the `crossvault`
+/// method channel.
+///
+/// Builds the payloads documented in [CrossvaultChannel] and converts every
+/// `PlatformException` / `MissingPluginException` into a
+/// [CrossvaultException]. The platform packages extend this class and only
+/// override [resolveOptions].
 class MethodChannelCrossvault extends CrossvaultPlatform {
+  /// Creates the implementation. [channel] is for tests.
+  MethodChannelCrossvault({MethodChannel? channel})
+      : methodChannel = channel ?? const MethodChannel(CrossvaultChannel.name);
+
   /// The method channel used to interact with the native platform.
   @visibleForTesting
-  final methodChannel = const MethodChannel('crossvault');
+  final MethodChannel methodChannel;
+
+  /// The options sent for a call.
+  ///
+  /// Platform packages return their own options type, using the defaults
+  /// when [options] is `null` or belongs to another platform, so natives
+  /// always receive every option key. The base implementation returns
+  /// [options] unchanged.
+  CrossvaultOptions? resolveOptions(CrossvaultOptions? options) => options;
 
   @override
   Future<bool> existsKey(String key, {CrossvaultOptions? options}) async {
-    final result = await methodChannel.invokeMethod<bool>(
-      'existsKey',
-      _buildArguments(key: key, options: options),
+    final result = await _invoke<bool>(
+      CrossvaultChannel.existsKey,
+      key: key,
+      options: options,
     );
     return result ?? false;
   }
 
   @override
-  Future<String?> getValue(String key, {CrossvaultOptions? options}) async {
-    final result = await methodChannel.invokeMethod<String>(
-      'getValue',
-      _buildArguments(key: key, options: options),
+  Future<String?> getValue(String key, {CrossvaultOptions? options}) {
+    return _invoke<String>(
+      CrossvaultChannel.getValue,
+      key: key,
+      options: options,
     );
-    return result;
   }
 
   @override
@@ -31,64 +53,109 @@ class MethodChannelCrossvault extends CrossvaultPlatform {
     String key,
     String value, {
     CrossvaultOptions? options,
-  }) async {
-    await methodChannel.invokeMethod<void>(
-      'setValue',
-      _buildArguments(key: key, value: value, options: options),
-    );
-  }
-
-  @override
-  Future<void> deleteValue(String key, {CrossvaultOptions? options}) async {
-    await methodChannel.invokeMethod<void>(
-      'deleteValue',
-      _buildArguments(key: key, options: options),
-    );
-  }
-
-  @override
-  Future<void> deleteAll({CrossvaultOptions? options}) async {
-    await methodChannel.invokeMethod<void>(
-      'deleteAll',
-      _buildArguments(options: options),
-    );
-  }
-
-  /// Builds method arguments from key, value, and platform-specific options.
-  Map<String, dynamic> _buildArguments({
-    String? key,
-    String? value,
-    CrossvaultOptions? options,
   }) {
-    final Map<String, dynamic> args = {};
+    return _invoke<void>(
+      CrossvaultChannel.setValue,
+      key: key,
+      value: value,
+      options: options,
+    );
+  }
 
-    if (key != null) {
-      args['key'] = key;
-    }
+  @override
+  Future<void> deleteValue(String key, {CrossvaultOptions? options}) {
+    return _invoke<void>(
+      CrossvaultChannel.deleteValue,
+      key: key,
+      options: options,
+    );
+  }
 
-    if (value != null) {
-      args['value'] = value;
-    }
-
-    // Extract platform-specific options
-    if (options != null) {
-      if (options is IOSOptions) {
-        args['accessGroup'] = options.accessGroup;
-        args['synchronizable'] = options.synchronizable;
-        args['accessibility'] = options.accessibility.name;
-      } else if (options is MacOSOptions) {
-        args['accessGroup'] = options.accessGroup;
-        args['synchronizable'] = options.synchronizable;
-        args['accessibility'] = options.accessibility.name;
-      } else if (options is AndroidOptions) {
-        args['sharedPreferencesName'] = options.sharedPreferencesName;
-        args['resetOnError'] = options.resetOnError;
-      } else if (options is WindowsOptions) {
-        args['prefix'] = options.prefix;
-        args['persist'] = options.persist.name;
+  @override
+  Future<Map<String, String>> readAll({
+    String? prefix,
+    CrossvaultOptions? options,
+  }) async {
+    final raw = await _invoke<Map<Object?, Object?>>(
+      CrossvaultChannel.readAll,
+      prefix: prefix,
+      hasPrefix: true,
+      options: options,
+    );
+    final result = <String, String>{};
+    if (raw == null) return result;
+    for (final entry in raw.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      if (key is! String || value is! String) {
+        throw CrossvaultException(
+          CrossvaultErrorCode.unknown,
+          message: 'readAll returned a non-string entry: $key',
+        );
+      }
+      if (prefix == null || key.startsWith(prefix)) {
+        result[key] = value;
       }
     }
+    return result;
+  }
 
-    return args;
+  @override
+  Future<void> deleteAll({String? prefix, CrossvaultOptions? options}) {
+    return _invoke<void>(
+      CrossvaultChannel.deleteAll,
+      prefix: prefix,
+      hasPrefix: true,
+      options: options,
+    );
+  }
+
+  /// Builds the argument map for a call. Visible for tests.
+  @visibleForTesting
+  Map<String, Object?> buildArguments({
+    String? key,
+    String? value,
+    String? prefix,
+    bool hasPrefix = false,
+    CrossvaultOptions? options,
+  }) {
+    final resolved = resolveOptions(options);
+    CrossvaultPlatform.validateArguments(key: key, options: resolved);
+    return <String, Object?>{
+      if (key != null) CrossvaultChannel.argKey: key,
+      if (value != null) CrossvaultChannel.argValue: value,
+      if (hasPrefix) CrossvaultChannel.argKeyPrefix: prefix,
+      ...?resolved?.toChannelArguments(),
+    };
+  }
+
+  Future<T?> _invoke<T>(
+    String method, {
+    String? key,
+    String? value,
+    String? prefix,
+    bool hasPrefix = false,
+    CrossvaultOptions? options,
+  }) async {
+    final arguments = buildArguments(
+      key: key,
+      value: value,
+      prefix: prefix,
+      hasPrefix: hasPrefix,
+      options: options,
+    );
+    try {
+      return await methodChannel.invokeMethod<T>(method, arguments);
+    } on PlatformException catch (e, stackTrace) {
+      Error.throwWithStackTrace(
+        CrossvaultException.fromPlatformException(e),
+        stackTrace,
+      );
+    } on MissingPluginException catch (e, stackTrace) {
+      Error.throwWithStackTrace(
+        CrossvaultException.fromMissingPlugin(e),
+        stackTrace,
+      );
+    }
   }
 }

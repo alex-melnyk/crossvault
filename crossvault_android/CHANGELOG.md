@@ -1,3 +1,35 @@
+## 2.0.0
+
+* **Breaking:** requires crossvault_platform_interface 2.0.0; the Dart class
+  now extends `MethodChannelCrossvault`, sends every option with its
+  default and reports errors as `CrossvaultException`.
+* **Breaking:** new default backend `keystore`: one AES-256-GCM key per
+  store in AndroidKeyStore (StrongBox when available), values in a plain
+  `SharedPreferences` file `<sharedPreferencesName>_v2`. Layout in
+  STORAGE_LAYOUT.md (#8).
+* 1.x `EncryptedSharedPreferences` data is migrated on first use of each
+  store, verified, and only then deleted
+  (`migrateFromEncryptedSharedPreferences`, default `true`). The 1.x format
+  stays available as the opt-in `encryptedSharedPreferences` backend (#8).
+* **Breaking:** `resetOnError` defaults to `false`. Keystore and decryption
+  failures throw `keyInvalidated`, `dataCorrupted` or `keystoreUnavailable`
+  with the Java exception class in `nativeType`; nothing is wiped. With
+  `resetOnError: true` the store is wiped and the call still throws with
+  `storeReset: true` (#6, #14).
+* Each `sharedPreferencesName` is its own store; the first name no longer
+  wins for the whole process (#6).
+* `setValue` fails instead of reporting success when the store cannot be
+  opened, and returns only after `commit()` succeeded (#6).
+* New `readAll(prefix)` and `deleteAll(prefix)`; `readAll` lists unreadable
+  keys in `unreadableKeys` (#11).
+* All storage work runs on one background thread per store, shared by every
+  engine in the process; replies are sent on the main thread (#15).
+* A file restored from backup (its Keystore key is gone) throws
+  `keyInvalidated` instead of crashing or being wiped. Removed the shipped
+  `backup_rules.xml` that included the store; the README now documents the
+  `full-backup-content` and `data-extraction-rules` exclusions (#7).
+* Full MIT license text (#13).
+
 ## 1.0.0
 
 * 🎉 Initial stable release

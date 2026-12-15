@@ -20,7 +20,19 @@ set(PLUGIN_NAME "crossvault_windows_plugin")
 list(APPEND PLUGIN_SOURCES
   "crossvault_windows_plugin.cpp"
   "crossvault_windows_plugin.h"
+  "vault.cpp"
+  "vault.h"
+  "vault_credential_store.cpp"
+  "vault_file_store.cpp"
+  "vault_internal.h"
+  "vault_tpm.cpp"
+  "vault_util.cpp"
 )
+
+# Windows libraries: Credential Manager (advapi32), DPAPI (crypt32), CNG
+# (bcrypt, ncrypt), known folders (shell32, ole32), version resource.
+set(CROSSVAULT_SYSTEM_LIBRARIES
+  advapi32 bcrypt crypt32 ncrypt ole32 shell32 version)
 
 # Define the plugin library target. Its name must not be changed (see comment
 # on PLUGIN_NAME above).
@@ -46,7 +58,8 @@ target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
 # dependencies here.
 target_include_directories(${PLUGIN_NAME} INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin)
+target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin
+  ${CROSSVAULT_SYSTEM_LIBRARIES})
 
 # List of absolute paths to libraries that should be bundled with the plugin.
 # This list could contain prebuilt libraries, or libraries created by an
@@ -70,7 +83,7 @@ enable_testing()
 include(FetchContent)
 FetchContent_Declare(
   googletest
-  URL https://github.com/google/googletest/archive/release-1.11.0.zip
+  URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.zip
 )
 # Prevent overriding the parent project's compiler/linker settings
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
@@ -82,11 +95,18 @@ FetchContent_MakeAvailable(googletest)
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
   test/crossvault_windows_plugin_test.cpp
+  test/legacy_v1_plugin.cpp
   ${PLUGIN_SOURCES}
 )
 apply_standard_settings(${TEST_RUNNER})
+# The tests hold u8"" literals; read the sources as UTF-8 on any code page.
+target_compile_options(${TEST_RUNNER} PRIVATE /utf-8)
+# The 1.x plugin (test/legacy_v1, verbatim) writes items exactly as 1.x did.
+set_source_files_properties(test/legacy_v1_plugin.cpp PROPERTIES
+  COMPILE_OPTIONS "/W0;/WX-")
 target_include_directories(${TEST_RUNNER} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(${TEST_RUNNER} PRIVATE flutter_wrapper_plugin)
+target_link_libraries(${TEST_RUNNER} PRIVATE flutter_wrapper_plugin
+  ${CROSSVAULT_SYSTEM_LIBRARIES})
 target_link_libraries(${TEST_RUNNER} PRIVATE gtest_main gmock)
 # flutter_wrapper_plugin has link dependencies on the Flutter DLL.
 add_custom_command(TARGET ${TEST_RUNNER} POST_BUILD

@@ -1,25 +1,20 @@
 import 'package:crossvault_platform_interface/src/options/android_options.dart';
+import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:crossvault_platform_interface/src/options/ios_options.dart';
 import 'package:crossvault_platform_interface/src/options/macos_options.dart';
 import 'package:crossvault_platform_interface/src/options/windows_options.dart';
+import 'package:flutter/foundation.dart';
 
-/// Configuration for Crossvault with platform-specific options.
-///
-/// This class allows you to configure options for all platforms at once,
-/// making it easier to set up cross-platform secure storage.
+/// Options for every platform in one object.
 ///
 /// Example:
 /// ```dart
 /// await Crossvault.init(
-///   config: CrossvaultConfig(
-///     ios: IOSOptions(
-///       accessGroup: 'io.alexmelnyk.crossvault.shared',
-///       synchronizable: true,
-///     ),
-///     android: AndroidOptions(
-///       sharedPreferencesName: 'my_secure_storage',
-///       resetOnError: true,
-///     ),
+///   config: const CrossvaultConfig(
+///     ios: IOSOptions(accessGroup: 'ABCDE12345.com.example.shared'),
+///     macos: MacOSOptions(accessGroup: 'ABCDE12345.com.example.shared'),
+///     android: AndroidOptions(sharedPreferencesName: 'my_secure_storage'),
+///     windows: WindowsOptions(prefix: 'my_app'),
 ///   ),
 /// );
 /// ```
@@ -32,45 +27,58 @@ class CrossvaultConfig {
     this.windows,
   });
 
-  /// Options for iOS platform.
-  ///
-  /// Used when running on iOS devices.
+  /// Options for iOS.
   final IOSOptions? ios;
 
-  /// Options for macOS platform.
-  ///
-  /// Used when running on macOS.
+  /// Options for macOS.
   final MacOSOptions? macos;
 
-  /// Options for Android platform.
-  ///
-  /// Used when running on Android devices.
+  /// Options for Android.
   final AndroidOptions? android;
 
-  /// Options for Windows platform.
-  ///
-  /// Used when running on Windows.
+  /// Options for Windows.
   final WindowsOptions? windows;
 
-  /// Merges this config with another config.
-  ///
-  /// The [other] config will override values in this config.
-  /// Returns a new config instance with merged values.
-  CrossvaultConfig merge(CrossvaultConfig? other) {
-    if (other == null) {
-      return this;
+  /// The options for [platform], or `null` if none are set.
+  CrossvaultOptions? optionsFor(TargetPlatform platform) {
+    switch (platform) {
+      case TargetPlatform.iOS:
+        return ios;
+      case TargetPlatform.macOS:
+        return macos;
+      case TargetPlatform.android:
+        return android;
+      case TargetPlatform.windows:
+        return windows;
+      case TargetPlatform.fuchsia:
+      case TargetPlatform.linux:
+        return null;
     }
+  }
 
+  /// Merges this config with [other].
+  ///
+  /// For each platform, the options are merged field by field: fields set
+  /// in [other] win, other fields keep this config's values.
+  CrossvaultConfig merge(CrossvaultConfig? other) {
+    if (other == null) return this;
     return CrossvaultConfig(
-      ios: other.ios ?? ios,
-      macos: other.macos ?? macos,
-      android: other.android ?? android,
-      windows: other.windows ?? windows,
+      ios: _merge(ios, other.ios),
+      macos: _merge(macos, other.macos),
+      android: _merge(android, other.android),
+      windows: _merge(windows, other.windows),
     );
+  }
+
+  static T? _merge<T extends CrossvaultOptions>(T? base, T? other) {
+    if (base == null) return other;
+    if (other == null) return base;
+    return base.merge(other) as T;
   }
 
   @override
   String toString() {
-    return 'CrossvaultConfig(ios: $ios, macos: $macos, android: $android, windows: $windows)';
+    return 'CrossvaultConfig(ios: $ios, macos: $macos, android: $android, '
+        'windows: $windows)';
   }
 }

@@ -5,14 +5,15 @@
 #include <flutter/plugin_registrar_windows.h>
 
 #include <memory>
-#include <string>
-#include <windows.h>
 
 namespace crossvault_windows {
 
+// The `crossvault` method channel (see CrossvaultChannel in
+// crossvault_platform_interface). Calls run on the platform thread; each one
+// is a few file or Credential Manager operations.
 class CrossvaultWindowsPlugin : public flutter::Plugin {
  public:
-  static void RegisterWithRegistrar(flutter::PluginRegistrarWindows *registrar);
+  static void RegisterWithRegistrar(flutter::PluginRegistrarWindows* registrar);
 
   CrossvaultWindowsPlugin();
 
@@ -24,21 +25,8 @@ class CrossvaultWindowsPlugin : public flutter::Plugin {
 
   // Called when a method is called on this plugin's channel from Dart.
   void HandleMethodCall(
-      const flutter::MethodCall<flutter::EncodableValue> &method_call,
+      const flutter::MethodCall<flutter::EncodableValue>& method_call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
-
- private:
-  // Helper methods for Credential Manager operations
-  std::wstring BuildTargetName(const std::string& key, const std::string& prefix);
-  DWORD GetPersistType(const std::string& persist);
-  
-  // Credential Manager operations
-  bool ExistsKey(const std::string& key, const std::string& prefix);
-  std::string GetValue(const std::string& key, const std::string& prefix);
-  bool SetValue(const std::string& key, const std::string& value, 
-                const std::string& prefix, const std::string& persist, bool useTPM);
-  bool DeleteValue(const std::string& key, const std::string& prefix);
-  bool DeleteAll(const std::string& prefix);
 };
 
 }  // namespace crossvault_windows

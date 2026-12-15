@@ -52,8 +52,8 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
-# Enable the test target.
-set(include_crossvault_tests TRUE)
+# Build the crossvault_windows C++ unit tests (crossvault_windows_test.exe).
+set(include_crossvault_windows_tests TRUE)
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.

@@ -72,7 +72,7 @@ jobs:
   integration-ios:
     name: integration (iOS simulator)
     needs: package
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -133,7 +133,7 @@ jobs:
   integration-macos:
     name: integration (macOS)
     needs: package
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

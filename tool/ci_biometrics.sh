@@ -8,6 +8,8 @@
 #   ci_biometrics.sh respond android <log>
 #       Answer the prompts: follow the `crossvault-bio: <n> <command>` lines
 #       the test prints into <log> (the `flutter test` output) until killed.
+#       Run flutter test with --reporter expanded: the github reporter holds
+#       a test's output until it ends, so the commands would come too late.
 #   ci_biometrics.sh run android -- <command...>
 #       enroll, then run <command> with its output in a log and a responder
 #       on it (for android-emulator-runner, which runs one command line).
@@ -137,7 +139,7 @@ case "${1:-}/${2:-}" in
     exit "$status"
     ;;
   *)
-    sed -n '2,14p' "$0" >&2
+    sed -n '2,16p' "$0" >&2
     exit 2
     ;;
 esac

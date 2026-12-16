@@ -421,5 +421,6 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: crossvault/example
           # Sets a PIN, enrolls a fingerprint and answers the prompts of
-          # integration_test/biometrics.dart.
-          script: bash ../../tool/ci_biometrics.sh run android -- flutter test integration_test -d emulator-5554 --dart-define=CROSSVAULT_IT_BIOMETRICS=true
+          # integration_test/biometrics.dart. The expanded reporter prints the
+          # test output as it comes; the github one holds it until a test ends.
+          script: bash ../../tool/ci_biometrics.sh run android -- flutter test integration_test -d emulator-5554 --reporter expanded --dart-define=CROSSVAULT_IT_BIOMETRICS=true

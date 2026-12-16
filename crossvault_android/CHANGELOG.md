@@ -1,3 +1,11 @@
+## 2.2.0
+
+* Reads and deletes flutter_secure_storage 9.x to 11.x data for
+  `Crossvault.importFromFlutterSecureStorage` (#21): RSA (PKCS#1 or OAEP)
+  wrapped AES-CBC and AES-GCM keys, the biometric cipher when it needs no
+  prompt, EncryptedSharedPreferences (9.x), custom file names, prefixes
+  and storage namespaces. Requires crossvault_platform_interface 2.2.0.
+
 ## 2.0.0
 
 * **Breaking:** requires crossvault_platform_interface 2.0.0; the Dart class

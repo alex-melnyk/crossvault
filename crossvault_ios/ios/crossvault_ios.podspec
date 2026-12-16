@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'crossvault_ios'
-  s.version          = '2.0.0'
+  s.version          = '2.2.0'
   s.summary          = 'iOS implementation of the crossvault plugin.'
   s.description      = <<-DESC
 iOS implementation of the crossvault plugin.

@@ -27,7 +27,7 @@ is never lost without the app being told.
 
 ```yaml
 dependencies:
-  crossvault: ^2.1.0
+  crossvault: ^2.2.0
 ```
 
 ```dart

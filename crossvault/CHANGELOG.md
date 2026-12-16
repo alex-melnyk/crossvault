@@ -1,3 +1,17 @@
+## 2.2.0
+
+* `Crossvault.importFromFlutterSecureStorage()` copies the values of
+  flutter_secure_storage 9.x to 11.x into crossvault in one call, on every
+  platform, without depending on that plugin (#21). It returns a
+  `CrossvaultImportReport` of the imported, skipped and failed keys; it is
+  idempotent (existing keys are skipped unless `overwrite: true`), checks
+  every write by reading it back, and with `deleteSource: true` deletes the
+  source only after every key was imported or skipped.
+* `FlutterSecureStorageSource` describes where the data is when the app
+  used non-default flutter_secure_storage options.
+* FLUTTER_SECURE_STORAGE_FORMATS.md documents every format read, with the
+  flutter_secure_storage versions that wrote it.
+
 ## 2.1.0
 
 * Web support through the new endorsed package `crossvault_web`:

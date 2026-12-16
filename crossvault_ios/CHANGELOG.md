@@ -1,3 +1,11 @@
+## 2.2.0
+
+* Reads and deletes flutter_secure_storage Keychain items for
+  `Crossvault.importFromFlutterSecureStorage` (#21), by service
+  (`accountName`) and access group (`groupId`), without showing a prompt.
+  Secure Enclave items (`useSecureEnclave`) are reported as unsupported.
+  Requires crossvault_platform_interface 2.2.0.
+
 ## 2.0.0
 
 * **Breaking:** requires crossvault_platform_interface 2.0.0; the Dart class

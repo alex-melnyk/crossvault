@@ -1,3 +1,14 @@
+## 2.2.0
+
+* `FlutterSecureStorageSource`, `FlutterSecureStorageData` and
+  `FlutterSecureStorageChannel` (`fssReadAll`, `fssDelete`) for the
+  flutter_secure_storage import (#21).
+* `CrossvaultPlatform.readFlutterSecureStorage` and
+  `deleteFlutterSecureStorage`, implemented by `MethodChannelCrossvault`.
+  The default implementation throws `UnimplementedError`.
+* `FakeCrossvaultPlatform.flutterSecureStorage` and
+  `flutterSecureStorageFailures` hold fake flutter_secure_storage data.
+
 ## 2.1.0
 
 * `WebOptions` (`prefix`, the store namespace) and `CrossvaultConfig.web`

@@ -162,16 +162,24 @@ read some keys.
 name), or `<STORAGE_PREFIX>_VGhpcyBpcyB0aGUgcHJlZml4IGZv_` when the app's
 CMake defined `STORAGE_PREFIX`.
 
-- **2.x files:** one file `<prefix><key>.secure` per value, in the same
-  application support directory, holding `nonce (12 bytes) ‖ tag (16
-  bytes) ‖ ciphertext`. The cipher is AES-128-GCM over the value's bytes
+- **2.x files:** one file `<prefix><key>.secure` per value, holding
+  `nonce (12 bytes) ‖ tag (16 bytes) ‖ ciphertext`. The native code builds
+  its own directory, `%APPDATA%\<CompanyName>\<ProductName>` from the
+  version resource (language 0409, code page 04e4 then 04b0; characters
+  `\/:?"<>|` become `_`, trailing whitespace is removed), with
+  `placeholder_company` / `placeholder_product` for a missing value; the
+  import looks there and in the path_provider directory above. The file
+  name is the UTF-8 bytes of `<prefix><key>`, each widened to a UTF-16
+  unit as a signed char. The cipher is AES-128-GCM over the value's bytes
   followed by one NUL byte. The 16-byte key is the blob of the generic
   credential `key_<prefix>` in Credential Manager.
 - **1.x credentials:** one generic credential per value, target name
   `<prefix><key>`, blob = the value's bytes (sometimes followed by a NUL).
 
 The import reads all three. When a key exists in several, the DPAPI file
-wins, then the `.secure` file, then the credential, as in FSS.
+wins, then the `.secure` file, then the credential, as in FSS. Deleting
+the source removes the key from all three and leaves the `key_<prefix>`
+credential in place.
 
 ## Linux: Secret Service
 
@@ -190,6 +198,15 @@ by the `account` attribute only and merges every item it finds, preferring
 the one with the correct schema. The application ID is taken from the
 running `GApplication`, which the Flutter runner sets from the same CMake
 value; pass `linuxApplicationId` when they differ.
+
+Deleting the source rewrites each item without the deleted keys, and
+deletes an item left empty.
+
+Not importable: in a Flatpak or Snap sandbox without access to
+`org.freedesktop.secrets`, libsecret's simple API, which FSS uses, keeps
+the item in a portal-encrypted file instead of the Secret Service. The
+import talks to the Secret Service only, like crossvault_linux itself, and
+does not find such items.
 
 ## Web: localStorage
 

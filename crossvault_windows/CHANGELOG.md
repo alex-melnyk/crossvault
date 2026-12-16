@@ -1,3 +1,11 @@
+## 2.2.0
+
+* Reads and deletes flutter_secure_storage data for
+  `Crossvault.importFromFlutterSecureStorage` (#21): the DPAPI file
+  `flutter_secure_storage.dat` of 9.x to 11.x, and the `.secure` files and
+  Credential Manager entries of the older native plugin. Requires
+  crossvault_platform_interface 2.2.0.
+
 ## 2.0.0
 
 * **Breaking:** requires crossvault_platform_interface 2.0.0; the Dart class

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'dart:io';
@@ -86,7 +87,9 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
   Future<void> _initPlatformState() async {
     try {
       // Detect platform
-      if (Platform.isIOS) {
+      if (kIsWeb) {
+        _platformVersion = 'Web';
+      } else if (Platform.isIOS) {
         _platformVersion = 'iOS';
       } else if (Platform.isAndroid) {
         _platformVersion = 'Android';
@@ -126,6 +129,9 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
     }
 
     // Shared mode descriptions per platform
+    if (kIsWeb) {
+      return '🌐 Shared: named store, this origin only';
+    }
     if (Platform.isIOS || Platform.isMacOS) {
       return '🌐 Shared: Keychain access group, device-only';
     } else if (Platform.isAndroid) {
@@ -164,6 +170,7 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
         prefix: 'crossvault',
         persist: WindowsPersist.localMachine,
       ),
+      web: WebOptions(prefix: 'crossvault_shared'),
     );
   }
 
@@ -267,7 +274,7 @@ class _CrossvaultDemoState extends State<CrossvaultDemo> {
   @override
   Widget build(BuildContext context) {
     // Add top padding for macOS traffic light buttons
-    final topPadding = Platform.isMacOS ? 40.0 : 0.0;
+    final topPadding = !kIsWeb && Platform.isMacOS ? 40.0 : 0.0;
 
     return Scaffold(
       appBar: AppBar(

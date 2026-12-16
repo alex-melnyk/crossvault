@@ -39,6 +39,12 @@
 /// * Windows (`WindowsOptions`): [argNamespace], [argBackend],
 ///   [argMigrateFromCredentialManager], [argStorageDirectory] (nullable),
 ///   [argPersist], [argUseTPM].
+/// * Linux (`LinuxOptions`): [argNamespace] (nullable: the native side then
+///   uses the application ID), [argCollection].
+///
+/// On Linux, [argValue] and the values returned by [getValue] and [readAll]
+/// are UTF-8 bytes (`Uint8List`), not strings: the Linux embedder's standard
+/// codec ends a string at the first U+0000.
 ///
 /// Enum values are sent as their Dart `name` (for example
 /// `afterFirstUnlockThisDeviceOnly`, `keystore`, `dpapiFile`).
@@ -126,7 +132,9 @@ abstract final class CrossvaultChannel {
 
   // Windows arguments.
 
-  /// Argument (`String`): store namespace (`WindowsOptions.prefix`).
+  /// Argument (`String`): store namespace (`WindowsOptions.prefix`,
+  /// `LinuxOptions.prefix`). `String?` on Linux, where `null` selects the
+  /// application ID.
   ///
   /// Named `prefix` in 1.x; renamed on the wire so it cannot be confused
   /// with [argKeyPrefix].
@@ -147,12 +155,20 @@ abstract final class CrossvaultChannel {
   /// Argument (`bool`): protect values with the TPM.
   static const String argUseTPM = 'useTPM';
 
+  // Linux arguments.
+
+  /// Argument (`String`): Secret Service collection, an alias (`default`,
+  /// `session`) or a collection object path (`LinuxOptions.collection`).
+  static const String argCollection = 'collection';
+
   // Error details keys.
 
-  /// Error detail (`int`): OS status (OSStatus, Win32 error, HRESULT).
+  /// Error detail (`int`): OS status (OSStatus, Win32 error, HRESULT, GError
+  /// code).
   static const String detailNativeStatus = 'nativeStatus';
 
-  /// Error detail (`String`): native exception class or error domain.
+  /// Error detail (`String`): native exception class or error domain (the
+  /// GError domain on Linux).
   static const String detailNativeType = 'nativeType';
 
   /// Error detail (`List<String>`): keys `readAll` could not read.

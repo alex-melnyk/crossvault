@@ -146,6 +146,18 @@ void main() {
       await MethodChannelCrossvault().getValue('k');
       expect(calls.last.arguments, {'key': 'k'});
     });
+
+    test('Linux options go on the wire as namespace and collection', () async {
+      await MethodChannelCrossvault().readAll(
+        prefix: 'p',
+        options: const LinuxOptions(prefix: 'app', collection: 'session'),
+      );
+      expect(calls.single.arguments, {
+        'keyPrefix': 'p',
+        'namespace': 'app',
+        'collection': 'session',
+      });
+    });
   });
 
   group('errors', () {

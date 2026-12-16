@@ -3,7 +3,7 @@
 
   # Crossvault
 
-  **Secure storage for Flutter on iOS, macOS, Android and Windows**
+  **Secure storage for Flutter on iOS, macOS, Android, Windows, Linux and web**
 
   [![pub package](https://img.shields.io/pub/v/crossvault.svg)](https://pub.dev/packages/crossvault)
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
@@ -15,12 +15,14 @@ Crossvault stores small secrets (tokens, keys, database passphrases) in the
 platform's own key store. The defaults keep every value on the device and
 never lose a value without telling the app.
 
-| Platform | Storage | Default protection |
+| Platform | Where values live | What that means |
 |---|---|---|
-| iOS | Keychain generic passwords | `afterFirstUnlockThisDeviceOnly`, no iCloud sync |
-| macOS | Data-protection Keychain | `afterFirstUnlockThisDeviceOnly`, no iCloud sync |
-| Android | AES-256-GCM, key in Android Keystore | key never leaves Keystore; store excluded from backup |
-| Windows | DPAPI-encrypted files in `%LOCALAPPDATA%` | per user, does not roam |
+| iOS | Keychain | Readable after the first unlock since the phone last restarted, including in the background. Never leaves the phone: not synced, not restored to a new phone, so the app signs in again there. |
+| macOS | Data-protection Keychain | Same as iOS. Needs a signed app. |
+| Android | Encrypted with a key held in Android Keystore | The key can't leave the device's secure hardware. Excluded from backups, so a new phone starts empty. |
+| Windows | Encrypted files under the user's profile | Only this Windows user on this PC can decrypt them. They don't roam to other PCs. |
+| Linux | The desktop keyring (GNOME Keyring or KWallet) | Unlocked when the user logs in. Not available without a desktop keyring. |
+| Web | Encrypted in the browser's IndexedDB storage | Safe from other sites and from copies of the disk, but not from scripts running on your own site. Clearing site data deletes everything. |
 
 > 2.0 changes defaults and error handling. Coming from 1.x? Read
 > [MIGRATION.md](MIGRATION.md).
@@ -29,7 +31,7 @@ never lose a value without telling the app.
 
 ```yaml
 dependencies:
-  crossvault: ^2.0.0
+  crossvault: ^2.1.0
 ```
 
 ## Use
@@ -108,6 +110,8 @@ await Crossvault.init(
     macos: MacOSOptions(service: 'com.example.app'),
     android: AndroidOptions(sharedPreferencesName: 'example_vault'),
     windows: WindowsOptions(prefix: 'example_vault'),
+    web: WebOptions(prefix: 'example_vault'),
+    linux: LinuxOptions(prefix: 'example_vault'),
   ),
 );
 
@@ -137,6 +141,9 @@ await vault.setValue(
 | `WindowsOptions.migrateFromCredentialManager` | `true` | Moves 1.x Credential Manager entries |
 | `WindowsOptions.storageDirectory` | `null` | Absolute path; default under `%LOCALAPPDATA%` |
 | `WindowsOptions.useTPM` | `false` | Throws if the TPM is not usable; no silent fallback |
+| `WebOptions.prefix` | `crossvault` | Store namespace: the IndexedDB database `crossvault:<prefix>` |
+| `LinuxOptions.prefix` | `null` (the application ID) | Store namespace |
+| `LinuxOptions.collection` | `default` | Secret Service collection: `default`, `session` or an object path |
 
 ## Guarantees
 
@@ -161,12 +168,36 @@ await vault.setValue(
   transfer. A restored copy can never be decrypted, because Keystore keys
   are not backed up.
 - **Windows:** nothing to set up.
+- **Web:** serve the app over HTTPS (or `localhost`); see [Web](#web).
+
+### Web
+
+Values are encrypted with AES-256-GCM through Web Crypto. Each store
+(`WebOptions.prefix`) is an IndexedDB database with its own
+non-extractable key. Works with dart2js and dart2wasm. Know the limits:
+
+- It protects values at rest and from other origins. It does **not**
+  protect against script running on your own origin (XSS, a compromised
+  dependency): that script can use the key to decrypt every value.
+- Clearing site data deletes the values and the key. Private windows lose
+  them when they close.
+- Web Crypto needs a secure context: HTTPS or `localhost`. Elsewhere every
+  call throws `unsupported`.
+- **Linux:** install `libsecret-1-dev` to build; users need `libsecret-1-0`
+  and a running Secret Service (GNOME Keyring, or KWallet with its Secret
+  Service interface). Without one, calls throw `keystoreUnavailable`; there
+  is no fallback to plain files. Snap: connect the `password-manager-service`
+  plug. Flatpak: add `--talk-name=org.freedesktop.secrets`. Values are as
+  safe as the user's keyring, which unlocks at login; a locked keyring shows
+  the unlock prompt, and refusing it throws `authFailed`.
 
 Details are in each platform package's README:
 [iOS](../crossvault_ios/README.md),
 [macOS](../crossvault_macos/README.md),
 [Android](../crossvault_android/README.md),
-[Windows](../crossvault_windows/README.md).
+[Windows](../crossvault_windows/README.md),
+[Web](../crossvault_web/README.md).
+[Linux](../crossvault_linux/README.md).
 
 ## Testing your app
 
@@ -190,6 +221,8 @@ setUp(() {
 | [crossvault_ios](../crossvault_ios) | iOS implementation |
 | [crossvault_macos](../crossvault_macos) | macOS implementation |
 | [crossvault_windows](../crossvault_windows) | Windows implementation |
+| [crossvault_web](../crossvault_web) | Web implementation |
+| [crossvault_linux](../crossvault_linux) | Linux implementation |
 
 ## Development
 

@@ -1,4 +1,5 @@
-/// Secure storage for Flutter on iOS, macOS, Android and Windows.
+/// Secure storage for Flutter on iOS, macOS, Android, Windows, Linux and the
+/// web.
 library;
 
 import 'dart:async';
@@ -18,8 +19,10 @@ export 'package:crossvault_platform_interface/crossvault_platform_interface.dart
         CrossvaultOptions,
         IOSAccessibility,
         IOSOptions,
+        LinuxOptions,
         MacOSAccessibility,
         MacOSOptions,
+        WebOptions,
         WindowsOptions,
         WindowsPersist,
         WindowsStorageBackend;
@@ -32,6 +35,8 @@ export 'package:crossvault_platform_interface/crossvault_platform_interface.dart
 /// | macOS | Data-protection Keychain generic passwords |
 /// | Android | AES-256-GCM, key in Android Keystore |
 /// | Windows | DPAPI-encrypted files in `%LOCALAPPDATA%` |
+/// | Linux | Secret Service items (GNOME Keyring, KWallet) through libsecret |
+/// | Web | AES-256-GCM (Web Crypto), non-extractable key in IndexedDB |
 ///
 /// Defaults keep every value on the device: no iCloud sync, `ThisDeviceOnly`
 /// Keychain classes, no Android backup, no roaming on Windows.
@@ -91,7 +96,7 @@ class Crossvault {
     final merged = (_globalConfig ?? const CrossvaultConfig()).merge(
       callConfig,
     );
-    return merged.optionsFor(defaultTargetPlatform);
+    return merged.optionsFor(defaultTargetPlatform, isWeb: kIsWeb);
   }
 
   Future<T> _run<T>(Future<T> Function(CrossvaultPlatform platform) body) {
@@ -178,7 +183,8 @@ class Crossvault {
   /// every value of the store when [prefix] is `null`.
   ///
   /// Only the configured store is affected (iOS/macOS service and access
-  /// group, Android store name, Windows namespace).
+  /// group, Android store name, Windows namespace, Linux store and
+  /// collection, web namespace).
   Future<void> deleteAll({String? prefix, CrossvaultConfig? config}) {
     final options = _resolveOptions(config);
     return _run((p) => p.deleteAll(prefix: prefix, options: options));

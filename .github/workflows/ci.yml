@@ -1,3 +1,11 @@
+# Which jobs run on a pull request:
+# - a change under tool/ or .github/workflows/, or in crossvault_platform_interface,
+#   runs everything;
+# - a change in crossvault (including example/) runs its package job, the
+#   example analysis and every integration job;
+# - a change in crossvault_<platform> runs that package job and that
+#   platform's integration job only.
+# Pushes to main/develop and manual runs always run everything.
 name: CI
 
 on:
@@ -16,19 +24,69 @@ env:
   FLUTTER_VERSION: '3.38.10'
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.plan.outputs.packages }}
+      example: ${{ steps.plan.outputs.example }}
+      android: ${{ steps.plan.outputs.android }}
+      ios: ${{ steps.plan.outputs.ios }}
+      macos: ${{ steps.plan.outputs.macos }}
+      windows: ${{ steps.plan.outputs.windows }}
+      linux: ${{ steps.plan.outputs.linux }}
+      web: ${{ steps.plan.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            ci: ['.github/workflows/**', 'tool/**']
+            crossvault_platform_interface: ['crossvault_platform_interface/**']
+            crossvault: ['crossvault/**']
+            crossvault_android: ['crossvault_android/**']
+            crossvault_ios: ['crossvault_ios/**']
+            crossvault_macos: ['crossvault_macos/**']
+            crossvault_windows: ['crossvault_windows/**']
+            crossvault_linux: ['crossvault_linux/**']
+            crossvault_web: ['crossvault_web/**']
+      - name: Plan the jobs
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          FILTER: ${{ toJSON(steps.filter.outputs) }}
+        run: |
+          changed() { [ "$EVENT" != pull_request ] || [ "$(echo "$FILTER" | jq -r --arg k "$1" '.[$k]')" = true ]; }
+          all=false
+          if [ "$EVENT" != pull_request ] || changed ci || changed crossvault_platform_interface; then all=true; fi
+          sel() { # sel <package> [app]: run for $all, the package itself or (app) crossvault
+            { [ "$all" = true ] || changed "$1" || { [ "${2:-}" = app ] && changed crossvault; }; } && echo true || echo false
+          }
+          pkgs=()
+          for p in crossvault_platform_interface crossvault_android crossvault_ios crossvault_macos crossvault_windows crossvault_web crossvault_linux crossvault; do
+            [ "$(sel "$p")" = true ] && pkgs+=("$p")
+          done
+          json=$(printf '%s\n' "${pkgs[@]:-}" | jq -R . | jq -sc 'map(select(length>0))')
+          {
+            echo "packages=$json"
+            echo "example=$([ "$json" != '[]' ] && echo true || echo false)"
+            for p in android ios macos windows linux web; do
+              echo "$p=$(sel crossvault_$p app)"
+            done
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
   package:
     name: ${{ matrix.package }}
+    needs: changes
+    if: needs.changes.outputs.packages != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        package:
-          - crossvault_platform_interface
-          - crossvault_android
-          - crossvault_ios
-          - crossvault_macos
-          - crossvault_windows
-          - crossvault
+        package: ${{ fromJSON(needs.changes.outputs.packages) }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -48,11 +106,20 @@ jobs:
         working-directory: ${{ matrix.package }}
         run: flutter analyze
       - name: Unit tests
+        if: matrix.package != 'crossvault_web'
         working-directory: ${{ matrix.package }}
         run: flutter test
+      - name: Unit tests (Chrome, dart2js and dart2wasm)
+        if: matrix.package == 'crossvault_web'
+        working-directory: ${{ matrix.package }}
+        run: |
+          flutter test --platform chrome
+          flutter test --platform chrome --wasm
 
   example:
     name: example (analyze)
+    needs: changes
+    if: needs.changes.outputs.example == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -65,13 +132,14 @@ jobs:
       - working-directory: crossvault/example
         run: flutter pub get
       - working-directory: crossvault/example
-        run: dart format --output=none --set-exit-if-changed lib integration_test test
+        run: dart format --output=none --set-exit-if-changed lib integration_test test test_driver
       - working-directory: crossvault/example
         run: flutter analyze
 
   integration-ios:
     name: integration (iOS simulator)
-    needs: package
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.ios == 'true'
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -132,7 +200,8 @@ jobs:
 
   integration-macos:
     name: integration (macOS)
-    needs: package
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.macos == 'true'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -154,7 +223,8 @@ jobs:
 
   integration-windows:
     name: integration (Windows)
-    needs: package
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -175,9 +245,105 @@ jobs:
         working-directory: crossvault/example
         run: build\windows\x64\plugins\crossvault_windows\Debug\crossvault_windows_test.exe
 
+  integration-web:
+    name: integration (web)
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: bash tool/link_local_packages.sh
+      - name: Start ChromeDriver
+        # The runner image ships a ChromeDriver that matches its Chrome.
+        run: |
+          "$CHROMEWEBDRIVER/chromedriver" --port=4444 &
+          sleep 2
+      - name: Integration tests (dart2js and dart2wasm)
+        working-directory: crossvault/example
+        run: |
+          flutter pub get
+          for compiler in "" "--wasm"; do
+            flutter drive $compiler -d web-server --browser-name=chrome --headless \
+              --driver=test_driver/integration_test.dart \
+              --target=integration_test/plugin_integration_test.dart
+          done
+
+  integration-linux:
+    name: integration (Linux)
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.linux == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools, libsecret and GNOME Keyring
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+            libsecret-1-dev libsecret-tools gnome-keyring dbus-x11 xvfb
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: bash tool/link_local_packages.sh
+      - name: Integration and native tests
+        working-directory: crossvault/example
+        timeout-minutes: 30
+        # A throwaway session bus with GNOME Keyring, its login keyring
+        # unlocked with a fixed password, so no prompt waits for a user.
+        run: |
+          flutter pub get
+          dbus-run-session -- bash -euo pipefail -c '
+            # Create and unlock the login keyring, then start the Secret
+            # Service component of the same daemon.
+            echo -n "crossvault-ci" | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            gnome-keyring-daemon --start --components=secrets > /dev/null
+            dbus-send --session --print-reply --dest=org.freedesktop.secrets \
+              /org/freedesktop/secrets org.freedesktop.DBus.Properties.Get \
+              string:org.freedesktop.Secret.Service string:Collections
+            dbus-send --session --print-reply --dest=org.freedesktop.secrets \
+              /org/freedesktop/secrets org.freedesktop.Secret.Service.ReadAlias string:default
+            xvfb-run -a flutter test integration_test/plugin_integration_test.dart -d linux --reporter expanded
+            CROSSVAULT_TEST_SECRET_SERVICE=1 \
+              build/linux/x64/debug/plugins/crossvault_linux/crossvault_linux_test
+          '
+      - name: Native tests without a Secret Service
+        working-directory: crossvault/example
+        run: |
+          test=build/linux/x64/debug/plugins/crossvault_linux/crossvault_linux_test
+          # No session bus at all.
+          DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent CROSSVAULT_TEST_NO_SECRET_SERVICE=1 \
+            "$test" --gtest_filter='NoSecretService.*'
+          # A session bus that cannot start a Secret Service (no service
+          # files), like a minimal window manager session.
+          cat > "$RUNNER_TEMP/no-secrets.conf" <<'CONF'
+          <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+           "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+          <busconfig>
+            <type>session</type>
+            <listen>unix:tmpdir=/tmp</listen>
+            <policy context="default">
+              <allow send_destination="*" eavesdrop="true"/>
+              <allow eavesdrop="true"/>
+              <allow own="*"/>
+            </policy>
+          </busconfig>
+          CONF
+          CROSSVAULT_TEST_NO_SECRET_SERVICE=1 dbus-run-session --config-file="$RUNNER_TEMP/no-secrets.conf" -- \
+            "$test" --gtest_filter='NoSecretService.*'
+
   integration-android:
     name: integration (Android emulator)
-    needs: package
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

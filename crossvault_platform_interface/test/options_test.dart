@@ -237,6 +237,107 @@ void main() {
     });
   });
 
+  group('WebOptions', () {
+    test('defaults, merge and channel arguments', () {
+      expect(const WebOptions().prefix, 'crossvault');
+      expect(const WebOptions().toChannelArguments(), {
+        'namespace': 'crossvault',
+      });
+      expect(
+        const WebOptions(prefix: 'a').merge(const WebOptions()).prefix,
+        'a',
+      );
+      expect(
+        const WebOptions(prefix: 'a').merge(const WebOptions(prefix: 'b')),
+        const WebOptions(prefix: 'b'),
+      );
+      expect(
+        const WebOptions(prefix: 'a').merge(const WindowsOptions()),
+        const WebOptions(prefix: 'a'),
+      );
+    });
+
+    test('validation', () {
+      for (final bad in ['', 'a/b', 'a b', 'a:b']) {
+        expect(
+          () => WebOptions(prefix: bad).validate(),
+          throwsInvalidArgument(),
+          reason: bad,
+        );
+      }
+      const WebOptions(prefix: 'My_store-1.v2').validate();
+    });
+  });
+
+  group('LinuxOptions', () {
+    test('defaults and channel arguments', () {
+      const options = LinuxOptions();
+      expect(options.prefix, isNull);
+      expect(options.collection, 'default');
+      expect(options.toChannelArguments(), {
+        'namespace': null,
+        'collection': 'default',
+      });
+      expect(
+        const LinuxOptions(prefix: 'app', collection: 'session')
+            .toChannelArguments(),
+        {'namespace': 'app', 'collection': 'session'},
+      );
+    });
+
+    test('merge is field by field', () {
+      const base = LinuxOptions(prefix: 'app');
+      final merged = base.merge(const LinuxOptions(collection: 'session'));
+      expect(merged, const LinuxOptions(prefix: 'app', collection: 'session'));
+      expect(
+        merged.merge(const LinuxOptions(prefix: 'other')),
+        const LinuxOptions(prefix: 'other', collection: 'session'),
+      );
+      expect(base.merge(const WindowsOptions()), same(base));
+      expect(base.merge(null), same(base));
+    });
+
+    test('equality treats an unset collection as default', () {
+      expect(
+        const LinuxOptions(),
+        const LinuxOptions(collection: 'default'),
+      );
+      expect(
+        const LinuxOptions().hashCode,
+        const LinuxOptions(collection: 'default').hashCode,
+      );
+      expect(const LinuxOptions(), isNot(const LinuxOptions(prefix: 'a')));
+      expect(const LinuxOptions().toString(), contains('collection: default'));
+    });
+
+    test('rejects a bad prefix', () {
+      for (final bad in ['', 'a b', 'a/b', 'a:b', 'ключ']) {
+        expect(
+          () => LinuxOptions(prefix: bad).validate(),
+          throwsInvalidArgument(),
+          reason: bad,
+        );
+      }
+      const LinuxOptions(prefix: 'com.example.App_1-x').validate();
+      const LinuxOptions().validate();
+    });
+
+    test('accepts aliases and object paths as collection', () {
+      const LinuxOptions(collection: 'session').validate();
+      const LinuxOptions(collection: 'my-keyring.1').validate();
+      const LinuxOptions(
+        collection: '/org/freedesktop/secrets/collection/login',
+      ).validate();
+      for (final bad in ['', '/', 'a b', '/org/', '/org//x', '/org/a-b']) {
+        expect(
+          () => LinuxOptions(collection: bad).validate(),
+          throwsInvalidArgument(),
+          reason: bad,
+        );
+      }
+    });
+  });
+
   group('CrossvaultConfig', () {
     test('optionsFor picks the platform', () {
       const config = CrossvaultConfig(
@@ -244,12 +345,63 @@ void main() {
         macos: MacOSOptions(),
         android: AndroidOptions(),
         windows: WindowsOptions(),
+        linux: LinuxOptions(),
       );
       expect(config.optionsFor(TargetPlatform.iOS), isA<IOSOptions>());
       expect(config.optionsFor(TargetPlatform.macOS), isA<MacOSOptions>());
       expect(config.optionsFor(TargetPlatform.android), isA<AndroidOptions>());
       expect(config.optionsFor(TargetPlatform.windows), isA<WindowsOptions>());
-      expect(config.optionsFor(TargetPlatform.linux), isNull);
+      expect(config.optionsFor(TargetPlatform.linux), isA<LinuxOptions>());
+      expect(config.optionsFor(TargetPlatform.fuchsia), isNull);
+      expect(const CrossvaultConfig().optionsFor(TargetPlatform.linux), isNull);
+    });
+
+    test('merges Linux options', () {
+      const global = CrossvaultConfig(linux: LinuxOptions(prefix: 'app'));
+      final merged = global.merge(
+        const CrossvaultConfig(linux: LinuxOptions(collection: 'session')),
+      );
+      expect(
+        merged.linux,
+        const LinuxOptions(prefix: 'app', collection: 'session'),
+      );
+      expect(merged.toString(), contains('linux: LinuxOptions('));
+      expect(
+        const CrossvaultConfig().merge(global).linux,
+        const LinuxOptions(prefix: 'app'),
+      );
+    });
+
+    test('optionsFor picks web options on the web, whatever the OS', () {
+      const config = CrossvaultConfig(
+        windows: WindowsOptions(prefix: 'w'),
+        web: WebOptions(prefix: 'b'),
+      );
+      expect(
+        config.optionsFor(TargetPlatform.windows, isWeb: true),
+        const WebOptions(prefix: 'b'),
+      );
+      expect(
+        config.optionsFor(TargetPlatform.windows),
+        isA<WindowsOptions>(),
+      );
+      expect(
+        const CrossvaultConfig().optionsFor(TargetPlatform.iOS, isWeb: true),
+        isNull,
+      );
+    });
+
+    test('merge keeps web options', () {
+      final merged = const CrossvaultConfig(web: WebOptions(prefix: 'a'))
+          .merge(const CrossvaultConfig(ios: IOSOptions()));
+      expect(merged.web!.prefix, 'a');
+      expect(
+        const CrossvaultConfig(web: WebOptions(prefix: 'a'))
+            .merge(const CrossvaultConfig(web: WebOptions(prefix: 'b')))
+            .web!
+            .prefix,
+        'b',
+      );
     });
 
     test('merge is field by field', () {

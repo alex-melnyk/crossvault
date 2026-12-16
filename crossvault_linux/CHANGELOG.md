@@ -1,0 +1,17 @@
+## 2.1.0
+
+* Initial release: Linux implementation of crossvault (#19).
+* Values are Secret Service items (GNOME Keyring, KWallet) stored through
+  libsecret, schema `io.alexmelnyk.crossvault` with the attributes `store`
+  and `key`; see STORAGE_LAYOUT.md.
+* `LinuxOptions.prefix` selects the store (default: the application ID) and
+  `LinuxOptions.collection` the collection (default: `default`).
+* No silent fallback to plain files: no Secret Service throws
+  `keystoreUnavailable`, a refused unlock prompt `authFailed`, a locked
+  keyring `deviceLocked`.
+* Calls run one at a time on a worker thread, so an unlock prompt never
+  blocks the platform thread.
+* Values travel as UTF-8 bytes on the method channel, so values with U+0000
+  round-trip.
+* C++ unit tests (GoogleTest) and integration tests in CI against GNOME
+  Keyring.

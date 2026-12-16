@@ -50,10 +50,17 @@ CrossvaultConfig _target() => CrossvaultConfig(
       linux: LinuxOptions(prefix: 'crossvault_it_fss'),
     );
 
-/// The test keys still in flutter_secure_storage. Reads key by key:
-/// flutter_secure_storage's readAll fails on the macOS file keychain
-/// (errSecParam).
+/// The test keys still in flutter_secure_storage.
 Future<Map<String, String>> _fssValues(fss.FlutterSecureStorage storage) async {
+  if (kIsWeb || !Platform.isMacOS) {
+    final all = await storage.readAll();
+    return {
+      for (final MapEntry(:key, :value) in all.entries)
+        if (_values.containsKey(key)) key: value,
+    };
+  }
+  // flutter_secure_storage's readAll fails on the macOS file keychain
+  // (errSecParam), so read key by key there.
   final values = <String, String>{};
   for (final key in _values.keys) {
     final value = await storage.read(key: key);

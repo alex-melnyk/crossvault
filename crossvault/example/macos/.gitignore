@@ -5,3 +5,6 @@
 # Xcode-related
 **/dgph
 **/xcuserdata/
+
+# Local signing settings (team id); see example/README.md.
+Runner/Configs/Signing.xcconfig

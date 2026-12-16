@@ -1,5 +1,7 @@
 #include "vault.h"
 
+#include "fss_linux.h"
+
 #include <gio/gio.h>
 #include <libsecret/secret.h>
 
@@ -484,6 +486,16 @@ Response Execute(const Request& request) {
         break;
       case Method::kDeleteAll:
         DeleteAll(request);
+        break;
+      case Method::kFssReadAll: {
+        fss::ReadResult read = fss::Read(request.fss_application_id);
+        response.kind = Response::Kind::kFss;
+        response.map = std::move(read.values);
+        response.failures = std::move(read.failures);
+        break;
+      }
+      case Method::kFssDelete:
+        fss::Delete(request.fss_application_id, request.fss_keys);
         break;
     }
   } catch (const VaultError& error) {

@@ -13,7 +13,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'authentication.dart' as authentication;
+import 'biometrics.dart' as biometrics;
 import 'darwin_keychain.dart' as darwin;
+import 'fss_import.dart' as fss;
 
 /// CI runners have no signing identity, so a macOS test build cannot use the
 /// data-protection keychain there (errSecMissingEntitlement). CI passes
@@ -274,4 +277,8 @@ void main() {
   });
 
   group('iOS/macOS keychain', darwin.darwinKeychainTests);
+  group('authentication', authentication.authenticationTests);
+  group('flutter_secure_storage import', fss.fssImportTests);
+  // Last: a failed biometric attempt can lock the sensor out.
+  group('simulated biometrics', biometrics.biometricTests);
 }

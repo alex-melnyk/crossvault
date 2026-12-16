@@ -4,6 +4,7 @@ import 'dart:js_interop';
 import 'dart:math';
 
 import 'package:crossvault_platform_interface/crossvault_platform_interface.dart';
+import 'package:crossvault_web/src/fss_web.dart';
 import 'package:crossvault_web/src/idb.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_web_plugins/flutter_web_plugins.dart';
@@ -91,6 +92,19 @@ class CrossvaultWeb extends CrossvaultPlatform {
     String value, {
     CrossvaultOptions? options,
   }) {
+    final requirement = options is WebOptions
+        ? options.requireAuthentication
+        : CrossvaultAuthentication.none;
+    if (requirement.isRequired) {
+      return Future.error(
+        CrossvaultException(
+          CrossvaultErrorCode.unsupported,
+          message: 'requireAuthentication (${requirement.name}) is not '
+              'supported on the web: browsers have no user authentication '
+              'for stored keys. The value was not stored.',
+        ),
+      );
+    }
     return _call('setValue', options, key: key, (db, store) async {
       final cryptoKey = await _keyForWrite(db, store);
       final sealed = await _seal(cryptoKey, key, value);
@@ -204,6 +218,25 @@ class CrossvaultWeb extends CrossvaultPlatform {
 
   /// Validates the arguments, checks the browser, then runs [body] after
   /// every earlier call, holding the store's Web Lock.
+  @override
+  Future<FlutterSecureStorageData> readFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+  ) async {
+    source.validate();
+    _checkEnvironment();
+    return FssWeb.forSource(source).read(source);
+  }
+
+  @override
+  Future<void> deleteFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+    List<String> keys,
+  ) async {
+    source.validate();
+    _checkEnvironment();
+    FssWeb.forSource(source).delete(source, keys);
+  }
+
   Future<T> _call<T>(
     String method,
     CrossvaultOptions? options,

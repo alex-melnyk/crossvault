@@ -56,6 +56,11 @@ class FakeCrossvaultCall {
 /// * [failNext] makes the next calls throw.
 /// * [delay] makes every call take time, and [maxConcurrentCalls] records
 ///   how many calls ran at once, to test serialization.
+/// * Follows the authentication contract: `setValue` binds the item to
+///   `requireAuthentication` (or throws `keystoreUnavailable` when
+///   [availability] does not support it); `getValue` and `readAll` "show a
+///   prompt" for protected items, recorded in [prompts] and answered by
+///   [authenticate].
 class FakeCrossvaultPlatform extends CrossvaultPlatform {
   /// Creates an empty fake. [initialValues] go into the default store.
   FakeCrossvaultPlatform({
@@ -69,6 +74,23 @@ class FakeCrossvaultPlatform extends CrossvaultPlatform {
 
   /// The stored data, by store id.
   final Map<String, Map<String, String>> stores = {};
+
+  /// The protection of protected items, by store id and key. Items not
+  /// listed are plain.
+  final Map<String, Map<String, CrossvaultAuthentication>> protection = {};
+
+  /// What [authenticationAvailability] returns, and what `setValue` with
+  /// `requireAuthentication` checks. Defaults to
+  /// [AuthenticationAvailability.biometric].
+  AuthenticationAvailability availability =
+      AuthenticationAvailability.biometric;
+
+  /// Answers a prompt: `true` accepts it, `false` makes the call throw
+  /// `authFailed`. Accepts every prompt by default.
+  bool Function(AuthenticationPrompt prompt) authenticate = (_) => true;
+
+  /// The prompts shown, in order.
+  final List<AuthenticationPrompt> prompts = [];
 
   /// Every call, in the order received.
   final List<FakeCrossvaultCall> calls = [];
@@ -161,7 +183,13 @@ class FakeCrossvaultPlatform extends CrossvaultPlatform {
           key: key,
           options: options,
         ),
-        () => _store(options)[key],
+        () {
+          final value = _store(options)[key];
+          if (value != null && _protection(options).containsKey(key)) {
+            _prompt(options);
+          }
+          return value;
+        },
       );
 
   @override
@@ -178,7 +206,21 @@ class FakeCrossvaultPlatform extends CrossvaultPlatform {
           options: options,
         ),
         () {
+          final requirement =
+              options?.requireAuthentication ?? CrossvaultAuthentication.none;
+          if (!availability.supports(requirement)) {
+            throw CrossvaultException(
+              CrossvaultErrorCode.keystoreUnavailable,
+              message: 'The fake device has $availability, not enough for '
+                  '${requirement.name}.',
+            );
+          }
           _store(options)[key] = value;
+          if (requirement.isRequired) {
+            _protection(options)[key] = requirement;
+          } else {
+            _protection(options).remove(key);
+          }
         },
       );
 
@@ -191,6 +233,7 @@ class FakeCrossvaultPlatform extends CrossvaultPlatform {
         ),
         () {
           _store(options).remove(key);
+          _protection(options).remove(key);
         },
       );
 
@@ -205,11 +248,55 @@ class FakeCrossvaultPlatform extends CrossvaultPlatform {
           prefix: prefix,
           options: options,
         ),
-        () => Map.fromEntries(
-          _store(options).entries.where(
-                (e) => prefix == null || e.key.startsWith(prefix),
-              ),
-        ),
+        () {
+          final result = Map.fromEntries(
+            _store(options).entries.where(
+                  (e) => prefix == null || e.key.startsWith(prefix),
+                ),
+          );
+          final protection = _protection(options);
+          if (result.keys.any(protection.containsKey)) _prompt(options);
+          return result;
+        },
+      );
+
+  /// flutter_secure_storage values that [readFlutterSecureStorage] returns,
+  /// by source.
+  final Map<FlutterSecureStorageSource, Map<String, String>>
+      flutterSecureStorage = {};
+
+  /// flutter_secure_storage keys that exist but cannot be read, by source.
+  final Map<FlutterSecureStorageSource, Map<String, CrossvaultException>>
+      flutterSecureStorageFailures = {};
+
+  @override
+  Future<FlutterSecureStorageData> readFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+  ) =>
+      _run(
+        const FakeCrossvaultCall(FlutterSecureStorageChannel.readAll),
+        () {
+          source.validate();
+          return FlutterSecureStorageData(
+            values: Map.of(flutterSecureStorage[source] ?? const {}),
+            failures: Map.of(flutterSecureStorageFailures[source] ?? const {}),
+          );
+        },
+      );
+
+  @override
+  Future<void> deleteFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+    List<String> keys,
+  ) =>
+      _run(
+        const FakeCrossvaultCall(FlutterSecureStorageChannel.delete),
+        () {
+          source.validate();
+          flutterSecureStorage[source]?.removeWhere((k, _) => keys.contains(k));
+          flutterSecureStorageFailures[source]
+              ?.removeWhere((k, _) => keys.contains(k));
+        },
       );
 
   @override
@@ -220,9 +307,39 @@ class FakeCrossvaultPlatform extends CrossvaultPlatform {
           options: options,
         ),
         () {
-          _store(options).removeWhere(
-            (key, _) => prefix == null || key.startsWith(prefix),
-          );
+          bool matches(String key, Object? _) =>
+              prefix == null || key.startsWith(prefix);
+          _store(options).removeWhere(matches);
+          _protection(options).removeWhere(matches);
         },
       );
+
+  @override
+  Future<AuthenticationAvailability> authenticationAvailability({
+    CrossvaultOptions? options,
+  }) =>
+      _run(
+        FakeCrossvaultCall(
+          CrossvaultChannel.authenticationAvailability,
+          options: options,
+        ),
+        () => availability,
+      );
+
+  Map<String, CrossvaultAuthentication> _protection(
+    CrossvaultOptions? options,
+  ) =>
+      protection.putIfAbsent(storeIdOf(options), () => {});
+
+  void _prompt(CrossvaultOptions? options) {
+    final prompt =
+        options?.authenticationPrompt ?? const AuthenticationPrompt();
+    prompts.add(prompt);
+    if (!authenticate(prompt)) {
+      throw const CrossvaultException(
+        CrossvaultErrorCode.authFailed,
+        message: 'The fake prompt was cancelled.',
+      );
+    }
+  }
 }

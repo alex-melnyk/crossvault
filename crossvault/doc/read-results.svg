@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="580" viewBox="0 0 820 580" role="img" aria-labelledby="title desc">
+  <title id="title">What getValue returns</title>
+  <desc id="desc">getValue returns the value when it is stored and readable, and null when the key is not stored. Otherwise it throws CrossvaultException: deviceLocked when the device or keyring is locked (the value is still there, retry after unlock); keyInvalidated when the encryption key is gone (the value is lost, sign in again); dataCorrupted when the value cannot be decrypted or decoded (the value is lost, delete it and sign in again); keystoreUnavailable or unsupported when the store cannot be used here (handle it or fall back).</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace; }
+    .card { fill: #ffffff; stroke: #e2e8f0; }
+    .hero { fill: #f5f7ff; }
+    .h { fill: #0f172a; font-weight: 600; }
+    .s { fill: #64748b; }
+    .badge { fill: #eef2ff; }
+    .ic { fill: none; stroke: #2563eb; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .icf { fill: #2563eb; }
+    .wire { fill: none; stroke: #64748b; stroke-width: 1.5; }
+    .arrow { fill: #64748b; }
+    .g1 { stop-color: #2563eb; }
+    .g2 { stop-color: #7c3aed; }
+    .lab { fill: #64748b; font-weight: 600; letter-spacing: 0.08em; }
+    .p-green { fill: #dcfce7; } .t-green { fill: #15803d; } .d-green { fill: #22c55e; }
+    .p-grey { fill: #f1f5f9; } .t-grey { fill: #475569; } .d-grey { fill: #94a3b8; }
+    .p-amber { fill: #fef3c7; } .t-amber { fill: #b45309; } .d-amber { fill: #f59e0b; }
+    .p-red { fill: #fee2e2; } .t-red { fill: #b91c1c; } .d-red { fill: #ef4444; }
+    @media (prefers-color-scheme: dark) {
+      .card { fill: #161b22; stroke: #30363d; }
+      .hero { fill: #171a2e; }
+      .h { fill: #e6edf3; }
+      .s { fill: #8b949e; }
+      .badge { fill: #1c2541; }
+      .ic { stroke: #8fb0ff; }
+      .icf { fill: #8fb0ff; }
+      .p-green { fill: #0f2e1c; } .t-green { fill: #4ade80; } .d-green { fill: #4ade80; }
+      .p-grey { fill: #21262d; } .t-grey { fill: #9da7b3; } .d-grey { fill: #9da7b3; }
+      .p-amber { fill: #2d230c; } .t-amber { fill: #fbbf24; } .d-amber { fill: #fbbf24; }
+      .p-red { fill: #2f1416; } .t-red { fill: #f87171; } .d-red { fill: #f87171; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" class="g1"/>
+      <stop offset="1" class="g2"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-20%" width="120%" height="150%">
+      <feDropShadow dx="0" dy="1" stdDeviation="1.5" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+    <marker id="tip" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0.8 L7.5 4 L0 7.2 Z" class="arrow"/>
+    </marker>
+  </defs>
+  <!-- header -->
+  <rect x="16.5" y="16.5" width="787" height="63" rx="12" class="card hero" filter="url(#shadow)"/>
+  <rect x="16.75" y="16.75" width="786.5" height="62.5" rx="11.5" fill="none" stroke="url(#brand)" stroke-width="1.5"/>
+  <rect x="32" y="32" width="32" height="32" rx="8" fill="url(#brand)"/>
+    <g transform="translate(37.6 37.6) scale(0.8667)"><rect x="5" y="11" width="14" height="10" rx="2.5" fill="#ffffff"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="#e0e7ff" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="15.4" r="1.6" fill="#4f46e5"/><rect x="11.3" y="15.4" width="1.4" height="3" rx="0.7" fill="#4f46e5"/></g>
+  <text x="76" y="44" class="mono h" font-size="15">vault.getValue(key)</text>
+  <text x="76" y="64" class="s" font-size="12.5">Returns the value, or null when the key is missing. Anything else throws CrossvaultException.</text>
+  <text x="32" y="112" class="lab" font-size="11">RESULT</text>
+  <text x="236" y="112" class="lab" font-size="11">WHEN</text>
+  <text x="532" y="112" class="lab" font-size="11">WHAT TO DO</text>
+  <!-- value -->
+  <rect x="16.5" y="124.5" width="787" height="59" rx="12" class="card" filter="url(#shadow)"/>
+  <rect x="32" y="141" width="67" height="26" rx="13" class="p-green"/>
+  <circle cx="45" cy="154" r="3.5" class="d-green"/>
+  <text x="55" y="158.5" class="mono t-green" font-size="12.5" font-weight="600">value</text>
+  <text x="236" y="151" class="h" font-size="13.5">Stored and readable</text>
+  <text x="236" y="169" class="s" font-size="12">The key exists and decrypts.</text>
+  <text x="532" y="159" class="h" font-size="13.5">Use it.</text>
+  <!-- null -->
+  <rect x="16.5" y="192.5" width="787" height="59" rx="12" class="card" filter="url(#shadow)"/>
+  <rect x="32" y="209" width="59" height="26" rx="13" class="p-grey"/>
+  <circle cx="45" cy="222" r="3.5" class="d-grey"/>
+  <text x="55" y="226.5" class="mono t-grey" font-size="12.5" font-weight="600">null</text>
+  <text x="236" y="219" class="h" font-size="13.5">Key not stored</text>
+  <text x="236" y="237" class="s" font-size="12">Never written, or deleted.</text>
+  <text x="532" y="219" class="h" font-size="13.5">Treat it as missing.</text>
+  <text x="532" y="237" class="s" font-size="12">Write it, for example after sign-in.</text>
+  <text x="32" y="277" class="lab" font-size="11">THROWS <tspan class="mono" style="letter-spacing:0" font-size="12">CrossvaultException</tspan> WITH <tspan class="mono" style="letter-spacing:0" font-size="12">e.code</tspan></text>
+  <path d="M308 273H788" stroke="#64748b" stroke-opacity="0.45" stroke-dasharray="3 4"/>
+  <!-- deviceLocked -->
+  <rect x="16.5" y="288.5" width="787" height="59" rx="12" class="card" filter="url(#shadow)"/>
+  <rect x="32" y="305" width="118" height="26" rx="13" class="p-amber"/>
+  <circle cx="45" cy="318" r="3.5" class="d-amber"/>
+  <text x="55" y="322.5" class="mono t-amber" font-size="12.5" font-weight="600">deviceLocked</text>
+  <text x="236" y="315" class="h" font-size="13.5">Device or keyring locked</text>
+  <text x="236" y="333" class="s" font-size="12">iOS/macOS before first unlock · Linux keyring</text>
+  <text x="532" y="315" class="h" font-size="13.5">The value is still there.</text>
+  <text x="532" y="333" class="s" font-size="12">Retry after the user unlocks.</text>
+  <!-- keyInvalidated -->
+  <rect x="16.5" y="356.5" width="787" height="59" rx="12" class="card" filter="url(#shadow)"/>
+  <rect x="32" y="373" width="132" height="26" rx="13" class="p-red"/>
+  <circle cx="45" cy="386" r="3.5" class="d-red"/>
+  <text x="55" y="390.5" class="mono t-red" font-size="12.5" font-weight="600">keyInvalidated</text>
+  <text x="236" y="383" class="h" font-size="13.5">Encryption key is gone</text>
+  <text x="236" y="401" class="s" font-size="12">Lock screen removed, or data restored elsewhere</text>
+  <text x="532" y="383" class="h" font-size="13.5">The value is lost.</text>
+  <text x="532" y="401" class="s" font-size="12">Sign the user in again.</text>
+  <!-- dataCorrupted -->
+  <rect x="16.5" y="424.5" width="787" height="59" rx="12" class="card" filter="url(#shadow)"/>
+  <rect x="32" y="441" width="125" height="26" rx="13" class="p-red"/>
+  <circle cx="45" cy="454" r="3.5" class="d-red"/>
+  <text x="55" y="458.5" class="mono t-red" font-size="12.5" font-weight="600">dataCorrupted</text>
+  <text x="236" y="451" class="h" font-size="13.5">Value can’t be decrypted</text>
+  <text x="236" y="469" class="s" font-size="12">Stored, but fails to decode or authenticate</text>
+  <text x="532" y="451" class="h" font-size="13.5">The value is lost.</text>
+  <text x="532" y="469" class="s" font-size="12">Delete it and sign the user in again.</text>
+  <!-- keystoreUnavailable / unsupported -->
+  <rect x="16.5" y="492.5" width="787" height="71" rx="12" class="card" filter="url(#shadow)"/>
+  <rect x="32" y="499" width="169" height="26" rx="13" class="p-grey"/>
+  <circle cx="45" cy="512" r="3.5" class="d-grey"/>
+  <text x="55" y="516.5" class="mono t-grey" font-size="12.5" font-weight="600">keystoreUnavailable</text>
+  <rect x="32" y="531" width="110" height="26" rx="13" class="p-grey"/>
+  <circle cx="45" cy="544" r="3.5" class="d-grey"/>
+  <text x="55" y="548.5" class="mono t-grey" font-size="12.5" font-weight="600">unsupported</text>
+  <text x="236" y="525" class="h" font-size="13.5">Store can’t be used here</text>
+  <text x="236" y="543" class="s" font-size="12">Key store unavailable, or not on this platform</text>
+  <text x="532" y="525" class="h" font-size="13.5">Handle it or fall back.</text>
+  <text x="532" y="543" class="s" font-size="12">keystoreUnavailable may pass: retry later.</text>
+</svg>

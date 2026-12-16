@@ -1,3 +1,20 @@
+## 2.2.0
+
+* `requireAuthentication: biometricOrDeviceCredential` (#20): values are
+  sealed with a key derived from the store's Windows Hello key
+  (KeyCredentialManager); envelope flag bit 1, see STORAGE_LAYOUT.md.
+  Fails closed: no Windows Hello means `keystoreUnavailable`.
+  `biometricOnly` is `unsupported`.
+* Calls that need the Windows Hello dialog run on a worker thread;
+  everything else still runs on the platform thread.
+* `authenticationAvailability` through `KeyCredentialManager.IsSupportedAsync`.
+* Links windowsapp (C++/WinRT).
+* Reads and deletes flutter_secure_storage data for
+  `Crossvault.importFromFlutterSecureStorage` (#21): the DPAPI file
+  `flutter_secure_storage.dat` of 9.x to 11.x, and the `.secure` files and
+  Credential Manager entries of the older native plugin.
+* Requires crossvault_platform_interface 2.2.0.
+
 ## 2.0.0
 
 * **Breaking:** requires crossvault_platform_interface 2.0.0; the Dart class

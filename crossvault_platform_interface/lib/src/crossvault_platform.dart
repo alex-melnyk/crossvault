@@ -1,5 +1,7 @@
 import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
+import 'package:crossvault_platform_interface/src/flutter_secure_storage.dart';
 import 'package:crossvault_platform_interface/src/method_channel_crossvault.dart';
+import 'package:crossvault_platform_interface/src/options/authentication.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
@@ -26,6 +28,10 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 ///   service / access group, preferences name or namespace).
 /// * Implementations must be safe to call concurrently from several
 ///   isolates or engines in one process; each single operation is atomic.
+/// * [setValue] binds the item to `options.requireAuthentication`, or throws
+///   `unsupported` / `keystoreUnavailable`; it never stores a value with
+///   less protection than asked. See `CrossvaultChannel` (Authentication)
+///   for which calls prompt.
 abstract class CrossvaultPlatform extends PlatformInterface {
   /// Constructs a CrossvaultPlatform.
   CrossvaultPlatform() : super(token: _token);
@@ -114,5 +120,43 @@ abstract class CrossvaultPlatform extends PlatformInterface {
   /// item of the store when [prefix] is `null`).
   Future<void> deleteAll({String? prefix, CrossvaultOptions? options}) {
     throw UnimplementedError('deleteAll() has not been implemented.');
+  }
+
+  /// Which user authentication can protect values written with [options]
+  /// right now. Never prompts.
+  ///
+  /// The default implementation returns [AuthenticationAvailability.none]:
+  /// an implementation that does not support `requireAuthentication` must
+  /// make `setValue` with it throw `unsupported`, never store the value
+  /// unprotected.
+  Future<AuthenticationAvailability> authenticationAvailability({
+    CrossvaultOptions? options,
+  }) async {
+    return AuthenticationAvailability.none;
+  }
+
+  /// Reads every value flutter_secure_storage stored in [source].
+  ///
+  /// Never creates anything: a source that does not exist reads as empty.
+  /// A value that exists but cannot be read is listed in
+  /// [FlutterSecureStorageData.failures]; the call throws only when the
+  /// source as a whole cannot be read.
+  Future<FlutterSecureStorageData> readFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+  ) {
+    throw UnimplementedError(
+      'readFlutterSecureStorage() has not been implemented.',
+    );
+  }
+
+  /// Deletes the values of [keys] from flutter_secure_storage's [source].
+  /// Missing keys are ignored.
+  Future<void> deleteFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+    List<String> keys,
+  ) {
+    throw UnimplementedError(
+      'deleteFlutterSecureStorage() has not been implemented.',
+    );
   }
 }

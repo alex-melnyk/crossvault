@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'crossvault_ios'
-  s.version          = '2.0.0'
+  s.version          = '2.2.0'
   s.summary          = 'iOS implementation of the crossvault plugin.'
   s.description      = <<-DESC
 iOS implementation of the crossvault plugin.
@@ -14,6 +14,7 @@ iOS implementation of the crossvault plugin.
   s.author           = { 'Alex Melnyk' => 'alex@alexmelnyk.io' }
   s.source           = { :path => '.' }
   s.source_files = 'Classes/**/*'
+  s.frameworks = 'LocalAuthentication', 'Security'
   s.dependency 'Flutter'
   s.platform = :ios, '13.0'
 

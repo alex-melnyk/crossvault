@@ -25,9 +25,11 @@ is never lost without the app being told.
 | Linux | The desktop keyring (GNOME Keyring or KWallet) | Unlocked when the user logs in. Not available without a desktop keyring. |
 | Web | Encrypted in the browser's IndexedDB storage | Safe from other sites and from copies of the disk, but not from scripts running on your own site. Clearing site data deletes everything. |
 
+<p align="center"><img src="crossvault/doc/how-it-works.svg" alt="How a call flows: your app calls crossvault, which runs one call at a time and throws typed errors. The platform interface picks the options for this platform, and the platform package stores the value: Keychain on iOS and macOS, AES-256-GCM with a key in Android Keystore on Android, DPAPI-encrypted files on Windows, the Secret Service keyring on Linux, and Web Crypto with IndexedDB on the web."/></p>
+
 ```yaml
 dependencies:
-  crossvault: ^2.1.0
+  crossvault: ^2.2.0
 ```
 
 ```dart
@@ -36,8 +38,27 @@ await vault.setValue('api_token', token);
 final value = await vault.getValue('api_token'); // null if missing
 ```
 
+<p align="center"><img src="crossvault/doc/read-results.svg" alt="What getValue returns: the value when it is stored and readable; null when the key is not stored. Otherwise it throws CrossvaultException: deviceLocked when the device or keyring is locked (the value is still there, retry after unlock); keyInvalidated when the encryption key is gone (the value is lost, sign in again); dataCorrupted when the value cannot be decrypted (the value is lost, delete it and sign in again); keystoreUnavailable or unsupported when the store cannot be used here (handle it or fall back)."/></p>
+
 **Full documentation:** [crossvault/README.md](crossvault/README.md).
 Coming from 1.x? Read [MIGRATION.md](crossvault/MIGRATION.md).
+
+## crossvault vs flutter_secure_storage
+
+Short version, against flutter_secure_storage 11.2.0. The full table, with
+sources, is in [crossvault/README.md](crossvault/README.md#crossvault-vs-flutter_secure_storage).
+
+| | crossvault 2.2.0 | flutter_secure_storage 11.2.0 |
+|---|---|---|
+| Errors | One `CrossvaultException` with the same codes on every platform | `PlatformException` with each platform's own codes |
+| `null` only when missing | Yes; unreadable values throw and are kept | No; with the Android default `resetOnError`, unreadable values are deleted and read as `null` |
+| `readAll` / `deleteAll` by prefix | Yes | No |
+| Default iOS accessibility | `afterFirstUnlockThisDeviceOnly` | `unlocked` (when unlocked, can move to a new phone) |
+| Biometrics | iOS, macOS, Android, Windows Hello | iOS, macOS, Android |
+| Moving data in | `importFromFlutterSecureStorage()` | Not applicable |
+
+flutter_secure_storage has a far larger user base and a longer production
+record. Switching: [MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md](crossvault/MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md).
 
 ## Packages
 
@@ -63,6 +84,7 @@ platform packages are pulled in automatically.
   [Android](crossvault/ANDROID_SETUP_QUICK.md),
   [Windows](crossvault/WINDOWS_SETUP_QUICK.md),
   [Linux](crossvault_linux/README.md#setup).
+- [Migrating from flutter_secure_storage](crossvault/MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md).
 - [Changelog](crossvault/CHANGELOG.md).
 
 ## Development
@@ -70,33 +92,31 @@ platform packages are pulled in automatically.
 ```bash
 bash tool/link_local_packages.sh   # use the packages from this checkout
 cd crossvault && flutter test
-cd example && flutter test integration_test -d <device>
 ```
 
-CI ([ci.yml](.github/workflows/ci.yml)) runs analysis and unit tests for
-every package, and integration tests on an Android emulator, an iOS
-simulator, macOS, Windows, Linux (GNOME Keyring in a throwaway D-Bus
-session) and Chrome.
+CI ([ci.yml](.github/workflows/ci.yml)) runs analysis, formatting and unit
+tests for every package. On a pull request only the packages you changed
+run; a change in `crossvault_platform_interface`, `tool/` or
+`.github/workflows/` runs all of them. A manual run (Actions, "Run
+workflow") of another branch picks packages the same way; tick `full` to run
+everything.
 
-On a pull request only the jobs for the packages you changed run. A change
-in `crossvault_platform_interface`, `tool/` or `.github/workflows/` runs
-everything. A change in `crossvault` (including `example/`) runs its package
-job and every integration job. A change in `crossvault_<platform>` runs that
-package job and that platform's integration job. Pushes to `main` and
-`develop` and manual runs always run everything.
+Integration tests run locally, on the platform you changed, before you open
+a pull request. From `crossvault/example`:
 
-## Releasing
+| Platform | Command |
+|---|---|
+| Android | `flutter test integration_test -d <emulator or phone>`, then `cd android && ./gradlew :crossvault_android:testDebugUnitTest` |
+| iOS | `flutter test integration_test/plugin_integration_test.dart -d <simulator or iPhone>` |
+| macOS | `flutter test integration_test/plugin_integration_test.dart -d macos` (signed: data-protection keychain; add `--dart-define=CROSSVAULT_IT_FILE_KEYCHAIN=true` for the file keychain), then `bash ../../crossvault_macos/test/swift/run_tests.sh` |
+| Windows | `flutter test integration_test/plugin_integration_test.dart -d windows`, then `build\windows\x64\plugins\crossvault_windows\Debug\crossvault_windows_test.exe` |
+| Linux | `flutter test integration_test/plugin_integration_test.dart -d linux` (needs a running Secret Service, such as GNOME Keyring) |
+| Web | `flutter drive --driver=test_driver/integration_test.dart --target=integration_test/plugin_integration_test.dart -d chrome` |
 
-Packages are published from GitHub Actions
-([publish.yml](.github/workflows/publish.yml)) when a tag
-`<package>-v<version>` is pushed, for example
-`crossvault_platform_interface-v2.0.0`. The tag version must match the
-package's `pubspec.yaml`. Publish in dependency order, waiting for each run:
-
-1. `crossvault_platform_interface`
-2. `crossvault_android`, `crossvault_ios`, `crossvault_macos`, `crossvault_windows`,
-   `crossvault_linux`, `crossvault_web`
-3. `crossvault`
+On the iOS simulator, `--dart-define=CROSSVAULT_IT_BIOMETRICS=true` with
+[tool/ci_biometrics.sh](tool/ci_biometrics.sh) running enrolls Face ID and
+answers the `requireAuthentication` prompts. Touch ID, Android biometrics and
+Windows Hello prompts are tested by hand on a device.
 
 ## License
 

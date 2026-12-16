@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "crossvault_linux_plugin_private.h"
 #include "serial_worker.h"
@@ -33,6 +34,12 @@ constexpr char kArgValue[] = "value";
 constexpr char kArgKeyPrefix[] = "keyPrefix";
 constexpr char kArgNamespace[] = "namespace";
 constexpr char kArgCollection[] = "collection";
+
+// FlutterSecureStorageChannel method and argument names.
+constexpr char kFssReadAll[] = "fssReadAll";
+constexpr char kFssDelete[] = "fssDelete";
+constexpr char kArgFssApplicationId[] = "fssLinuxApplicationId";
+constexpr char kArgFssKeys[] = "fssKeys";
 
 VaultError InvalidArgument(std::string message) {
   VaultError error;
@@ -96,6 +103,43 @@ StoreOptions ParseOptions(FlValue* args) {
     throw InvalidArgument("LinuxOptions.collection must not be empty.");
   }
   return options;
+}
+
+// flutter_secure_storage's application ID: the argument, else the ID of the
+// default GApplication (the Flutter runner sets it from APPLICATION_ID).
+std::string FssApplicationId(FlValue* args) {
+  if (auto id = OptionalString(args, kArgFssApplicationId)) {
+    if (id->empty()) {
+      throw InvalidArgument("linuxApplicationId must not be empty.");
+    }
+    return *id;
+  }
+  GApplication* application = g_application_get_default();
+  const gchar* id = application == nullptr
+                        ? nullptr
+                        : g_application_get_application_id(application);
+  if (id == nullptr || id[0] == '\0') {
+    throw InvalidArgument(
+        "The application has no ID: pass "
+        "FlutterSecureStorageSource.linuxApplicationId.");
+  }
+  return id;
+}
+
+std::vector<std::string> FssKeys(FlValue* args) {
+  FlValue* list = Find(args, kArgFssKeys);
+  if (list == nullptr || fl_value_get_type(list) != FL_VALUE_TYPE_LIST) {
+    throw InvalidArgument("Argument 'fssKeys' must be a list of strings.");
+  }
+  std::vector<std::string> keys;
+  for (size_t i = 0; i < fl_value_get_length(list); ++i) {
+    FlValue* key = fl_value_get_list_value(list, i);
+    if (fl_value_get_type(key) != FL_VALUE_TYPE_STRING) {
+      throw InvalidArgument("Argument 'fssKeys' must be a list of strings.");
+    }
+    keys.emplace_back(fl_value_get_string(key));
+  }
+  return keys;
 }
 
 FlValue* Bytes(const std::string& data) {
@@ -215,11 +259,21 @@ std::optional<Request> ParseRequest(const std::string& method, FlValue* args) {
     request.method = Method::kReadAll;
   } else if (method == "deleteAll") {
     request.method = Method::kDeleteAll;
+  } else if (method == kFssReadAll) {
+    request.method = Method::kFssReadAll;
+  } else if (method == kFssDelete) {
+    request.method = Method::kFssDelete;
   } else {
     return std::nullopt;
   }
   if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
     throw InvalidArgument("Arguments must be a map.");
+  }
+  if (request.method == Method::kFssReadAll ||
+      request.method == Method::kFssDelete) {
+    request.fss_application_id = FssApplicationId(args);
+    if (request.method == Method::kFssDelete) request.fss_keys = FssKeys(args);
+    return request;
   }
   request.options = ParseOptions(args);
   switch (request.method) {
@@ -258,6 +312,29 @@ FlMethodResponse* ToMethodResponse(const Response& response) {
     case Response::Kind::kBytes:
       result = Bytes(response.bytes);
       break;
+    case Response::Kind::kFss: {
+      result = fl_value_new_map();
+      FlValue* values = fl_value_new_map();
+      for (const auto& [key, value] : response.map) {
+        fl_value_set_take(values,
+                          fl_value_new_string_sized(key.data(), key.size()),
+                          Bytes(value));
+      }
+      FlValue* failures = fl_value_new_map();
+      for (const auto& [key, error] : response.failures) {
+        FlValue* failure = fl_value_new_map();
+        fl_value_set_string_take(failure, "code",
+                                 fl_value_new_string(error.code.c_str()));
+        fl_value_set_string_take(failure, "message",
+                                 fl_value_new_string(error.message.c_str()));
+        fl_value_set_take(failures,
+                          fl_value_new_string_sized(key.data(), key.size()),
+                          failure);
+      }
+      fl_value_set_string_take(result, "values", values);
+      fl_value_set_string_take(result, "failures", failures);
+      break;
+    }
     case Response::Kind::kMap:
       result = fl_value_new_map();
       for (const auto& [key, value] : response.map) {

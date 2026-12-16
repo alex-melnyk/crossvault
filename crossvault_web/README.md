@@ -65,6 +65,12 @@ Read these before you store secrets in a browser.
 - **One origin, one browser.** Values never leave the browser profile; they
   do not sync between browsers or devices.
 
+## Require authentication
+
+Browsers offer no prompt that can guard a stored key. `setValue` with
+`requireAuthentication` throws `unsupported` (nothing is stored), and
+`authenticationAvailability()` returns `none`.
+
 ## Errors
 
 Every failure is a `CrossvaultException`. `getValue` returns `null` and

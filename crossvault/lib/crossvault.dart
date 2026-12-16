@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:crossvault/src/flutter_secure_storage_import.dart';
 import 'package:crossvault/src/operation_queue.dart';
 import 'package:crossvault_platform_interface/crossvault_platform_interface.dart';
 import 'package:flutter/foundation.dart';
@@ -13,10 +14,14 @@ export 'package:crossvault_platform_interface/crossvault_platform_interface.dart
     show
         AndroidOptions,
         AndroidStorageBackend,
+        AuthenticationAvailability,
+        AuthenticationPrompt,
+        CrossvaultAuthentication,
         CrossvaultConfig,
         CrossvaultErrorCode,
         CrossvaultException,
         CrossvaultOptions,
+        FlutterSecureStorageSource,
         IOSAccessibility,
         IOSOptions,
         LinuxOptions,
@@ -26,6 +31,8 @@ export 'package:crossvault_platform_interface/crossvault_platform_interface.dart
         WindowsOptions,
         WindowsPersist,
         WindowsStorageBackend;
+export 'package:crossvault/src/flutter_secure_storage_import.dart'
+    show CrossvaultImportReport;
 
 /// Secure key-value storage backed by the platform's key store.
 ///
@@ -146,6 +153,11 @@ class Crossvault {
   ///
   /// Throws [CrossvaultException] when the value exists but cannot be read;
   /// never returns `null` in that case.
+  ///
+  /// A protected value shows the system prompt, with the texts of
+  /// [CrossvaultConfig.authenticationPrompt]: a cancel or failure throws
+  /// [CrossvaultErrorCode.authFailed], an enrollment change that
+  /// invalidated it [CrossvaultErrorCode.keyInvalidated].
   Future<String?> getValue(String key, {CrossvaultConfig? config}) {
     final options = _resolveOptions(config);
     return _run((p) => p.getValue(key, options: options));
@@ -155,6 +167,14 @@ class Crossvault {
   ///
   /// Completes after the value is durably stored. The empty string is a
   /// valid value.
+  ///
+  /// With [CrossvaultConfig.requireAuthentication], the value is bound to
+  /// user authentication: later reads show the system prompt. Throws
+  /// [CrossvaultErrorCode.keystoreUnavailable] when the device cannot meet
+  /// the requirement (see [authenticationAvailability]) and
+  /// [CrossvaultErrorCode.unsupported] on Linux and the web. A write without
+  /// it replaces a protected value with a plain one. Android and Windows
+  /// prompt on protected writes; iOS and macOS do not.
   Future<void> setValue(String key, String value, {CrossvaultConfig? config}) {
     final options = _resolveOptions(config);
     return _run((p) => p.setValue(key, value, options: options));
@@ -171,6 +191,10 @@ class Crossvault {
   ///
   /// If any matching value cannot be read, throws [CrossvaultException]
   /// with [CrossvaultException.unreadableKeys]; nothing is dropped silently.
+  ///
+  /// Protected values are returned with the plain ones after one system
+  /// prompt (per protection level); a cancelled prompt throws
+  /// [CrossvaultErrorCode.authFailed] and returns nothing.
   Future<Map<String, String>> readAll({
     String? prefix,
     CrossvaultConfig? config,
@@ -188,5 +212,109 @@ class Crossvault {
   Future<void> deleteAll({String? prefix, CrossvaultConfig? config}) {
     final options = _resolveOptions(config);
     return _run((p) => p.deleteAll(prefix: prefix, options: options));
+  }
+
+  /// Overrides any `requireAuthentication` of the global configuration.
+  static const _plainValues = CrossvaultConfig(
+    requireAuthentication: CrossvaultAuthentication.none,
+    ios: IOSOptions(requireAuthentication: CrossvaultAuthentication.none),
+    macos: MacOSOptions(requireAuthentication: CrossvaultAuthentication.none),
+    android: AndroidOptions(
+      requireAuthentication: CrossvaultAuthentication.none,
+    ),
+    windows: WindowsOptions(
+      requireAuthentication: CrossvaultAuthentication.none,
+    ),
+    web: WebOptions(requireAuthentication: CrossvaultAuthentication.none),
+    linux: LinuxOptions(requireAuthentication: CrossvaultAuthentication.none),
+  );
+
+  /// Which user authentication the device offers right now, so the app can
+  /// pick a [CrossvaultConfig.requireAuthentication] before writing. Never
+  /// prompts.
+  ///
+  /// ```dart
+  /// final level = await vault.authenticationAvailability();
+  /// if (level.supports(CrossvaultAuthentication.biometricOnly)) {
+  ///   await vault.setValue(
+  ///     'token',
+  ///     token,
+  ///     config: const CrossvaultConfig(
+  ///       requireAuthentication: CrossvaultAuthentication.biometricOnly,
+  ///     ),
+  ///   );
+  /// }
+  /// ```
+  ///
+  /// Linux and the web always answer [AuthenticationAvailability.none];
+  /// Windows answers [AuthenticationAvailability.deviceCredential] when
+  /// Windows Hello is set up (it cannot be limited to biometrics); macOS
+  /// answers [AuthenticationAvailability.none] for the file-based keychain.
+  Future<AuthenticationAvailability> authenticationAvailability({
+    CrossvaultConfig? config,
+  }) {
+    final options = _resolveOptions(config);
+    return _run((p) => p.authenticationAvailability(options: options));
+  }
+
+  /// Copies every value flutter_secure_storage stored into this store, on
+  /// every platform, so an app can switch in one release.
+  ///
+  /// Reads flutter_secure_storage's own formats natively (9.x to 11.x, see
+  /// FLUTTER_SECURE_STORAGE_FORMATS.md); the app does not need that plugin.
+  /// Pass [source] when the app gave flutter_secure_storage non-default
+  /// options. Values go to the store selected by [config] and the global
+  /// configuration, like [setValue].
+  ///
+  /// Imported values are plain (no `requireAuthentication`) even when the
+  /// global configuration sets one, so an import on start-up never shows a
+  /// prompt and works on Linux and the web. To protect them, set
+  /// [CrossvaultConfig.requireAuthentication] (or a platform's
+  /// `requireAuthentication`) in [config]; the values are then checked with
+  /// a single [readAll], which prompts once per protection level in the
+  /// store, instead of one read per key.
+  ///
+  /// Safe to call on every start: a key crossvault already has is skipped,
+  /// unless [overwrite] is set; an overwritten value takes the protection of
+  /// this call, so `overwrite: true` without `requireAuthentication` in
+  /// [config] makes a protected value plain. Each imported value is read
+  /// back and compared. With [deleteSource], the imported and skipped values are
+  /// deleted from flutter_secure_storage, only after every value was
+  /// imported or skipped; when any key failed, the source is left
+  /// untouched.
+  ///
+  /// Keys that cannot be imported are listed in
+  /// [CrossvaultImportReport.failed]; the call throws
+  /// [CrossvaultException] only when the source as a whole cannot be read
+  /// (for example a locked keyring).
+  ///
+  /// ```dart
+  /// final report = await Crossvault().importFromFlutterSecureStorage(
+  ///   deleteSource: true,
+  /// );
+  /// if (!report.isComplete) log('Not imported: ${report.failed}');
+  /// ```
+  Future<CrossvaultImportReport> importFromFlutterSecureStorage({
+    FlutterSecureStorageSource? source,
+    bool overwrite = false,
+    bool deleteSource = false,
+    CrossvaultConfig? config,
+  }) {
+    final callOptions =
+        config?.optionsFor(defaultTargetPlatform, isWeb: kIsWeb);
+    final protect = callOptions?.requireAuthentication.isRequired ?? false;
+    var options = _resolveOptions(config);
+    if (!protect && (options?.requireAuthentication.isRequired ?? false)) {
+      options = _resolveOptions(_plainValues.merge(config));
+    }
+    return _run(
+      (p) => importFlutterSecureStorage(
+        p,
+        source: source ?? const FlutterSecureStorageSource(),
+        options: options,
+        overwrite: overwrite,
+        deleteSource: deleteSource,
+      ),
+    );
   }
 }

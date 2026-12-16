@@ -1,3 +1,48 @@
+## 2.2.0
+
+* Values that need the user to authenticate (#20).
+  `CrossvaultConfig.requireAuthentication` (or the same field on any
+  platform's options) takes `CrossvaultAuthentication.none` (default),
+  `biometricOrDeviceCredential` or `biometricOnly`; `setValue` binds the
+  value to it. `getValue` and `readAll` then show Face ID / Touch ID /
+  passcode on iOS and macOS, BiometricPrompt on Android and Windows Hello on
+  Windows. Linux and web throw `unsupported`.
+* `AuthenticationPrompt` (title, subtitle, reason, cancel label) sets the
+  prompt text, at start-up or per call.
+* `Crossvault.authenticationAvailability()` returns
+  `AuthenticationAvailability.none`, `deviceCredential` or `biometric`
+  without prompting.
+* Error codes: `authFailed` (cancelled or failed prompt),
+  `keystoreUnavailable` (no screen lock, biometrics or Windows Hello set
+  up), `keyInvalidated` (biometrics or Windows Hello changed).
+* A store mixes protected and plain values; `existsKey`, `deleteValue`
+  and `deleteAll` never prompt, and `readAll` prompts at most once per
+  protection level. See the README, "Require authentication".
+* Android apps that use it need `FlutterFragmentActivity`; iOS apps need
+  `NSFaceIDUsageDescription`.
+* `Crossvault.importFromFlutterSecureStorage()` copies the values of
+  flutter_secure_storage 9.x to 11.x into crossvault in one call, on every
+  platform, without depending on that plugin (#21). It returns a
+  `CrossvaultImportReport` of the imported, skipped and failed keys; it is
+  idempotent (existing keys are skipped unless `overwrite: true`), checks
+  every write by reading it back, and with `deleteSource: true` deletes the
+  source only after every key was imported or skipped.
+* `FlutterSecureStorageSource` describes where the data is when the app
+  used non-default flutter_secure_storage options.
+* FLUTTER_SECURE_STORAGE_FORMATS.md documents every format read, with the
+  flutter_secure_storage versions that wrote it.
+* The import writes plain values, even when `Crossvault.init` sets
+  `requireAuthentication`, so it never prompts on start-up; set
+  `requireAuthentication` in its own `config` to protect them. Protected
+  imports are checked with one `readAll` (one prompt per level) instead of
+  one read per key.
+* MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md: API and option mapping, the
+  import call, defaults that change behaviour, error handling and a
+  checklist for a one-release switch. The README compares crossvault with
+  flutter_secure_storage 11.2.0 (#22).
+* Requires crossvault_platform_interface 2.2.0 and the 2.2.0 platform
+  packages.
+
 ## 2.1.0
 
 * Web support through the new endorsed package `crossvault_web`:

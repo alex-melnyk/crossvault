@@ -55,6 +55,9 @@ enum class Method {
   kDeleteValue,
   kReadAll,
   kDeleteAll,
+  // flutter_secure_storage import (fss_linux.h).
+  kFssReadAll,
+  kFssDelete,
 };
 
 struct Request {
@@ -64,14 +67,20 @@ struct Request {
   // The value as UTF-8 bytes; may hold U+0000.
   std::string value;
   std::optional<std::string> key_prefix;
+  // kFssReadAll, kFssDelete: flutter_secure_storage's application ID, and
+  // the keys to delete.
+  std::string fss_application_id;
+  std::vector<std::string> fss_keys;
 };
 
 struct Response {
-  enum class Kind { kNull, kBool, kBytes, kMap, kError };
+  enum class Kind { kNull, kBool, kBytes, kMap, kFss, kError };
   Kind kind = Kind::kNull;
   bool flag = false;
   std::string bytes;
   std::map<std::string, std::string> map;
+  // kFss: `map` holds the values, `failures` the keys that cannot be read.
+  std::map<std::string, VaultError> failures;
   VaultError error;
 };
 

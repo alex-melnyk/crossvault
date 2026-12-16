@@ -191,4 +191,66 @@ void main() {
     );
     expect(calls, isEmpty);
   });
+
+  group('authentication', () {
+    test(
+        'setValue with requireAuthentication is unsupported and stores '
+        'nothing', () async {
+      for (final requirement in [
+        CrossvaultAuthentication.biometricOrDeviceCredential,
+        CrossvaultAuthentication.biometricOnly,
+      ]) {
+        await expectLater(
+          CrossvaultLinux().setValue(
+            'k',
+            'v',
+            options: LinuxOptions(requireAuthentication: requirement),
+          ),
+          throwsCode(CrossvaultErrorCode.unsupported),
+        );
+      }
+      expect(calls, isEmpty);
+    });
+
+    test('requireAuthentication none and the prompt are ignored', () async {
+      await CrossvaultLinux().setValue(
+        'k',
+        'v',
+        options: const LinuxOptions(
+          requireAuthentication: CrossvaultAuthentication.none,
+          authenticationPrompt: AuthenticationPrompt(reason: 'r'),
+        ),
+      );
+      expect(calls.single.method, 'setValue');
+      final arguments = calls.single.arguments as Map<Object?, Object?>;
+      expect(arguments.containsKey('requireAuthentication'), isFalse);
+    });
+
+    test('reads ignore requireAuthentication', () async {
+      respond = (_) => bytes('v');
+      expect(
+        await CrossvaultLinux().getValue(
+          'k',
+          options: const LinuxOptions(
+            requireAuthentication: CrossvaultAuthentication.biometricOnly,
+          ),
+        ),
+        'v',
+      );
+    });
+
+    test('authenticationAvailability is none without a native call', () async {
+      expect(
+        await CrossvaultLinux().authenticationAvailability(),
+        AuthenticationAvailability.none,
+      );
+      expect(calls, isEmpty);
+      await expectLater(
+        CrossvaultLinux().authenticationAvailability(
+          options: const LinuxOptions(prefix: 'bad prefix'),
+        ),
+        throwsCode(CrossvaultErrorCode.invalidArgument),
+      );
+    });
+  });
 }

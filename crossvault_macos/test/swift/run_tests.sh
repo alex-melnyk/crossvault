@@ -10,16 +10,21 @@ package="$(cd "$here/../.." && pwd)"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 
-grep -v -E '^ *import Flutter(MacOS)?$' "$package/macos/Classes/CrossvaultKeychain.swift" \
-  > "$out/CrossvaultKeychain.swift"
+# CrossvaultKeychain.swift calls into FssKeychain.swift (the
+# flutter_secure_storage import), so both are built.
+for source in CrossvaultKeychain.swift FssKeychain.swift; do
+  grep -v -E '^ *import Flutter(MacOS)?$' "$package/macos/Classes/$source" \
+    > "$out/$source"
+done
 
 echo "Type-checking CrossvaultKeychain.swift for the iOS simulator"
 xcrun --sdk iphonesimulator swiftc -swift-version 5 -typecheck \
   -target "$(uname -m)-apple-ios13.0-simulator" \
-  "$here/FlutterStub.swift" "$out/CrossvaultKeychain.swift"
+  "$here/FlutterStub.swift" "$out/CrossvaultKeychain.swift" "$out/FssKeychain.swift"
 
 echo "Building the macOS keychain tests"
 xcrun swiftc -swift-version 5 -o "$out/keychain_tests" \
-  "$here/FlutterStub.swift" "$out/CrossvaultKeychain.swift" "$here/main.swift"
+  "$here/FlutterStub.swift" "$out/CrossvaultKeychain.swift" "$out/FssKeychain.swift" \
+  "$here/main.swift"
 
 "$out/keychain_tests"

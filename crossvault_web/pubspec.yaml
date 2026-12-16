@@ -1,6 +1,6 @@
 name: crossvault_web
 description: "Web implementation of crossvault: values encrypted with AES-256-GCM through Web Crypto, with a non-extractable key in IndexedDB."
-version: 2.1.0
+version: 2.2.0
 homepage: https://github.com/alex-melnyk/crossvault
 repository: https://github.com/alex-melnyk/crossvault/tree/main/crossvault_web
 issue_tracker: https://github.com/alex-melnyk/crossvault/issues
@@ -29,7 +29,7 @@ dependencies:
     sdk: flutter
   flutter_web_plugins:
     sdk: flutter
-  crossvault_platform_interface: ^2.1.0
+  crossvault_platform_interface: ^2.2.0
   web: ^1.1.0
 
 dev_dependencies:

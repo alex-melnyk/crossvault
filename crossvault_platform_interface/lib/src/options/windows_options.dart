@@ -1,5 +1,6 @@
 import 'package:crossvault_platform_interface/src/channel_contract.dart';
 import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
+import 'package:crossvault_platform_interface/src/options/authentication.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:crossvault_platform_interface/src/options/storage_backends.dart';
 import 'package:crossvault_platform_interface/src/options/windows_persist.dart';
@@ -19,6 +20,8 @@ import 'package:crossvault_platform_interface/src/options/windows_persist.dart';
 /// | [storageDirectory] | `null`: `%LOCALAPPDATA%\<CompanyName>\<ProductName>\crossvault` |
 /// | [persist] | [WindowsPersist.localMachine] (Credential Manager only) |
 /// | [useTPM] | `false` |
+/// | [requireAuthentication] | [CrossvaultAuthentication.none] (Windows Hello; [backend] `dpapiFile` only; `biometricOnly` is `unsupported`) |
+/// | [authenticationPrompt] | `null` (the [AuthenticationPrompt] defaults) |
 class WindowsOptions extends CrossvaultOptions {
   /// Creates Windows options. Omitted fields use the defaults above.
   const WindowsOptions({
@@ -28,6 +31,8 @@ class WindowsOptions extends CrossvaultOptions {
     WindowsStorageBackend? backend,
     bool? migrateFromCredentialManager,
     this.storageDirectory,
+    super.requireAuthentication,
+    super.authenticationPrompt,
   })  : _prefix = prefix,
         _persist = persist,
         _useTPM = useTPM,
@@ -91,6 +96,9 @@ class WindowsOptions extends CrossvaultOptions {
       migrateFromCredentialManager:
           other._migrateFromCredentialManager ?? _migrateFromCredentialManager,
       storageDirectory: other.storageDirectory ?? storageDirectory,
+      requireAuthentication:
+          other.requireAuthenticationIfSet ?? requireAuthenticationIfSet,
+      authenticationPrompt: mergePrompt(other),
     );
   }
 
@@ -103,6 +111,7 @@ class WindowsOptions extends CrossvaultOptions {
         CrossvaultChannel.argStorageDirectory: storageDirectory,
         CrossvaultChannel.argPersist: persist.name,
         CrossvaultChannel.argUseTPM: useTPM,
+        ...authenticationArguments(),
       };
 
   static final RegExp _validName = RegExp(r'^[A-Za-z0-9._-]+$');
@@ -132,6 +141,14 @@ class WindowsOptions extends CrossvaultOptions {
             'absolute path.',
       );
     }
+    if (requireAuthentication.isRequired &&
+        backend != WindowsStorageBackend.dpapiFile) {
+      throw const CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'WindowsOptions.requireAuthentication needs '
+            'WindowsStorageBackend.dpapiFile.',
+      );
+    }
   }
 
   @override
@@ -142,7 +159,8 @@ class WindowsOptions extends CrossvaultOptions {
       other.migrateFromCredentialManager == migrateFromCredentialManager &&
       other.storageDirectory == storageDirectory &&
       other.persist == persist &&
-      other.useTPM == useTPM;
+      other.useTPM == useTPM &&
+      authenticationEquals(other);
 
   @override
   int get hashCode => Object.hash(
@@ -152,6 +170,7 @@ class WindowsOptions extends CrossvaultOptions {
         storageDirectory,
         persist,
         useTPM,
+        authenticationHashCode,
       );
 
   @override
@@ -159,5 +178,5 @@ class WindowsOptions extends CrossvaultOptions {
       'backend: ${backend.name}, '
       'migrateFromCredentialManager: $migrateFromCredentialManager, '
       'storageDirectory: $storageDirectory, persist: ${persist.name}, '
-      'useTPM: $useTPM)';
+      'useTPM: $useTPM$authenticationToString)';
 }

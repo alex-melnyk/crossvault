@@ -13,6 +13,7 @@
   import FlutterMacOS
 #endif
 import Foundation
+import LocalAuthentication
 import Security
 
 // MARK: - Channel contract
@@ -28,6 +29,7 @@ enum CrossvaultChannel {
   static let deleteValue = "deleteValue"
   static let readAll = "readAll"
   static let deleteAll = "deleteAll"
+  static let authenticationAvailability = "authenticationAvailability"
 
   static let argKey = "key"
   static let argValue = "value"
@@ -38,12 +40,36 @@ enum CrossvaultChannel {
   static let argSynchronizable = "synchronizable"
   static let argUseDataProtectionKeychain = "useDataProtectionKeychain"
   static let argMigrateFromFileKeychain = "migrateFromFileKeychain"
+  static let argRequireAuthentication = "requireAuthentication"
+  static let argPromptReason = "promptReason"
+  static let argPromptCancel = "promptCancel"
 
   static let detailNativeStatus = "nativeStatus"
   static let detailNativeType = "nativeType"
   static let detailUnreadableKeys = "unreadableKeys"
 
   static let defaultService = "io.alexmelnyk.crossvault"
+  static let defaultPromptReason = "Unlock your saved data."
+  static let defaultPromptCancel = "Cancel"
+}
+
+/// `CrossvaultAuthentication` wire names.
+enum AuthenticationRequirement: String {
+  case none
+  case biometricOrDeviceCredential
+  case biometricOnly
+
+  /// Marker stored in `kSecAttrDescription` of a protected item, so that
+  /// crossvault can tell a protected item from a plain one without reading
+  /// its data (see STORAGE_LAYOUT.md).
+  var marker: String { "crossvault:\(rawValue)" }
+}
+
+/// `AuthenticationAvailability` wire names.
+enum AuthenticationAvailability: String {
+  case none
+  case deviceCredential
+  case biometric
 }
 
 /// `CrossvaultErrorCode` wire names.
@@ -146,6 +172,12 @@ struct KeychainOptions {
   let useDataProtectionKeychain: Bool
   /// macOS only; always `false` on iOS.
   let migrateFromFileKeychain: Bool
+  /// Protection of the items `set` writes.
+  let requirement: AuthenticationRequirement
+  /// `LAContext.localizedReason` of the prompt.
+  let promptReason: String
+  /// `LAContext.localizedCancelTitle` of the prompt.
+  let promptCancel: String
 
   // Raw values of kSecAttrAccessibleAlways / AlwaysThisDeviceOnly. Apple
   // deprecated the constants; the raw values avoid the build warning.
@@ -202,6 +234,86 @@ struct KeychainOptions {
       useDataProtectionKeychain = true
       migrateFromFileKeychain = false
     #endif
+
+    let requirementName = args[CrossvaultChannel.argRequireAuthentication] as? String ?? "none"
+    guard let requirement = AuthenticationRequirement(rawValue: requirementName) else {
+      throw CrossvaultError.invalidArgument("Unknown requireAuthentication '\(requirementName)'.")
+    }
+    self.requirement = requirement
+    if requirement != .none && synchronizable {
+      throw CrossvaultError.invalidArgument(
+        "synchronizable cannot be combined with requireAuthentication: protected items never sync."
+      )
+    }
+    if requirement != .none && !useDataProtectionKeychain {
+      throw CrossvaultError.invalidArgument(
+        "requireAuthentication needs useDataProtectionKeychain: the file-based keychain has no"
+          + " biometric access control.")
+    }
+    let reason = args[CrossvaultChannel.argPromptReason] as? String ?? ""
+    promptReason = reason.isEmpty ? CrossvaultChannel.defaultPromptReason : reason
+    let cancel = args[CrossvaultChannel.argPromptCancel] as? String ?? ""
+    promptCancel = cancel.isEmpty ? CrossvaultChannel.defaultPromptCancel : cancel
+  }
+}
+
+// MARK: - User authentication
+
+/// LocalAuthentication checks. None of them prompts.
+enum Authentication {
+  /// The policy that matches a requirement.
+  static func policy(for requirement: AuthenticationRequirement) -> LAPolicy {
+    requirement == .biometricOnly
+      ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
+  }
+
+  /// What the device offers now.
+  static func availability(_ options: KeychainOptions) -> AuthenticationAvailability {
+    if !options.useDataProtectionKeychain { return .none }
+    if usable(.deviceOwnerAuthenticationWithBiometrics) == nil { return .biometric }
+    if usable(.deviceOwnerAuthentication) == nil { return .deviceCredential }
+    return .none
+  }
+
+  /// Throws `keystoreUnavailable` when a value cannot be bound to
+  /// `requirement` on this device.
+  static func check(_ requirement: AuthenticationRequirement) throws {
+    guard requirement != .none, let error = usable(policy(for: requirement)) else { return }
+    throw CrossvaultError(
+      code: .keystoreUnavailable,
+      message: "requireAuthentication \(requirement.rawValue) is not available on this device: "
+        + "\(error.localizedDescription) (LAError \(error.code)). The value was not stored.",
+      status: OSStatus(truncatingIfNeeded: error.code),
+      nativeType: LAErrorDomain)
+  }
+
+  /// `nil` when the policy can be evaluated now, or after a lockout (the
+  /// biometric is still enrolled; the lockout ends with the passcode).
+  private static func usable(_ policy: LAPolicy) -> NSError? {
+    var error: NSError?
+    if LAContext().canEvaluatePolicy(policy, error: &error) { return nil }
+    guard let error = error else {
+      return NSError(domain: LAErrorDomain, code: LAError.Code.notInteractive.rawValue)
+    }
+    if error.code == LAError.Code.biometryLockout.rawValue { return nil }
+    return error
+  }
+
+  /// A context that never shows UI: queries that would need the user fail
+  /// instead of prompting.
+  static func silentContext() -> LAContext {
+    let context = LAContext()
+    context.interactionNotAllowed = true
+    return context
+  }
+
+  /// A context for reads, with the prompt texts. One context per call, so a
+  /// call that reads several protected items prompts once.
+  static func promptContext(_ options: KeychainOptions) -> LAContext {
+    let context = LAContext()
+    context.localizedReason = options.promptReason
+    context.localizedCancelTitle = options.promptCancel
+    return context
   }
 }
 
@@ -240,8 +352,13 @@ struct KeychainStore {
   // MARK: Queries
 
   /// Query matching the items of this store, optionally one account.
+  ///
+  /// `context` is attached as `kSecUseAuthenticationContext` (not for the
+  /// file keychain, which has no access control): a silent context for
+  /// queries that must never prompt, a prompt context for reads.
   func query(
-    account: String? = nil, in keychain: Keychain = .main, sync: SyncMatch = .any
+    account: String? = nil, in keychain: Keychain = .main, sync: SyncMatch = .any,
+    context: LAContext? = nil
   ) -> [String: Any] {
     var query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
@@ -270,6 +387,9 @@ struct KeychainStore {
       #if os(macOS)
         query[kSecUseDataProtectionKeychain as String] = true
       #endif
+      if let context = context {
+        query[kSecUseAuthenticationContext as String] = context
+      }
     }
     return query
   }
@@ -294,9 +414,14 @@ struct KeychainStore {
     return false
   }
 
+  /// Prompts when the item is protected.
   func get(_ key: String) throws -> String? {
-    if let data = try copyData(key, in: .main) {
+    if let data = try copyData(key, in: .main, context: Authentication.promptContext(options)) {
       return try decode(data, key: key)
+    }
+    if try isProtected(key) {
+      // Listed but its data is gone: the biometric set changed.
+      throw Self.invalidated(key)
     }
     if options.migrateFromFileKeychain, let data = try copyData(key, in: .legacyFile) {
       try migrate(key, data: data)
@@ -305,26 +430,44 @@ struct KeychainStore {
     return nil
   }
 
+  /// Never prompts.
   func set(_ key: String, _ value: String) throws {
+    if options.requirement != .none {
+      try writeProtected(key, data: Data(value.utf8))
+      return
+    }
+    if !mainIsFileKeychain, try isProtected(key) {
+      // Updating a protected item would need the user, and would keep its
+      // access control. Replace it with a plain item instead.
+      try deleteItems(query(account: key, context: Authentication.silentContext()), "replace")
+    }
     try write(key, data: Data(value.utf8))
   }
 
   func delete(_ key: String) throws {
-    try deleteItems(query(account: key), "delete")
+    try deleteItems(query(account: key, context: Authentication.silentContext()), "delete")
     if options.migrateFromFileKeychain {
       // A copy left in the file keychain would come back on the next read.
       try deleteItems(query(account: key, in: .legacyFile), "delete")
     }
   }
 
+  /// Prompts once when any matching item is protected (one shared context;
+  /// a mix of `userPresence` and `biometryCurrentSet` items may prompt
+  /// twice).
   func readAll(prefix: String?) throws -> [String: String] {
     var values: [String: String] = [:]
     var unreadable: [String] = []
     var firstError: CrossvaultError?
+    let context = Authentication.promptContext(options)
 
-    for key in try accounts(in: .main, prefix: prefix) where values[key] == nil {
+    for item in try items(in: .main, prefix: prefix) where values[item.key] == nil {
+      let key = item.key
       do {
-        guard let data = try copyData(key, in: .main) else { continue }  // deleted meanwhile
+        guard let data = try copyData(key, in: .main, context: context) else {
+          if item.protected { throw Self.invalidated(key) }
+          continue  // deleted meanwhile
+        }
         values[key] = try decode(data, key: key)
       } catch let error as CrossvaultError
         where error.code == .dataCorrupted || error.code == .keyInvalidated
@@ -366,12 +509,13 @@ struct KeychainStore {
   func deleteAll(prefix: String?) throws {
     var keychains: [Keychain] = [.main]
     if options.migrateFromFileKeychain { keychains.append(.legacyFile) }
+    let context = Authentication.silentContext()
     for keychain in keychains {
       if prefix == nil || prefix == "" {
-        try deleteItems(query(in: keychain), "deleteAll")
+        try deleteItems(query(in: keychain, context: context), "deleteAll")
       } else {
         for key in try accounts(in: keychain, prefix: prefix) {
-          try deleteItems(query(account: key, in: keychain), "deleteAll")
+          try deleteItems(query(account: key, in: keychain, context: context), "deleteAll")
         }
       }
     }
@@ -379,10 +523,13 @@ struct KeychainStore {
 
   // MARK: Helpers
 
+  /// Never prompts: asks for attributes only, with a silent context.
   private func itemExists(_ key: String, in keychain: Keychain) throws -> Bool {
-    var q = query(account: key, in: keychain)
+    var q = query(account: key, in: keychain, context: Authentication.silentContext())
+    q[kSecReturnAttributes as String] = true
     q[kSecMatchLimit as String] = kSecMatchLimitOne
-    let status = SecItemCopyMatching(q as CFDictionary, nil)
+    var result: AnyObject?
+    let status = SecItemCopyMatching(q as CFDictionary, &result)
     switch status {
     case errSecSuccess: return true
     case errSecItemNotFound: return false
@@ -390,8 +537,67 @@ struct KeychainStore {
     }
   }
 
-  private func copyData(_ key: String, in keychain: Keychain) throws -> Data? {
-    var q = query(account: key, in: keychain)
+  /// Whether the main keychain holds a protected item (crossvault marker in
+  /// `kSecAttrDescription`) for `key`. Never prompts.
+  private func isProtected(_ key: String) throws -> Bool {
+    guard !mainIsFileKeychain else { return false }
+    var q = query(account: key, context: Authentication.silentContext())
+    q[kSecReturnAttributes as String] = true
+    q[kSecMatchLimit as String] = kSecMatchLimitAll
+    var result: AnyObject?
+    let status = SecItemCopyMatching(q as CFDictionary, &result)
+    if status == errSecItemNotFound { return false }
+    guard status == errSecSuccess else { throw CrossvaultError.keychain(status, "lookup") }
+    return (result as? [[String: Any]] ?? []).contains(where: Self.isProtectedItem)
+  }
+
+  private static func isProtectedItem(_ attributes: [String: Any]) -> Bool {
+    guard let description = attributes[kSecAttrDescription as String] as? String else {
+      return false
+    }
+    return description == AuthenticationRequirement.biometricOrDeviceCredential.marker
+      || description == AuthenticationRequirement.biometricOnly.marker
+  }
+
+  private static func invalidated(_ key: String) -> CrossvaultError {
+    CrossvaultError(
+      code: .keyInvalidated,
+      message: "Keychain item '\(key)' is protected and can no longer be read: the biometric"
+        + " set changed since it was written. Delete it and write it again.",
+      status: errSecItemNotFound,
+      nativeType: NSOSStatusErrorDomain)
+  }
+
+  /// Replaces the item with one bound to `options.requirement`
+  /// (`SecAccessControl`, `.userPresence` or `.biometryCurrentSet`). Never
+  /// prompts. The old item is deleted first: an ACL item cannot be updated
+  /// without the user.
+  private func writeProtected(_ key: String, data: Data) throws {
+    try Authentication.check(options.requirement)
+    let flags: SecAccessControlCreateFlags =
+      options.requirement == .biometricOnly ? .biometryCurrentSet : .userPresence
+    var error: Unmanaged<CFError>?
+    guard
+      let access = SecAccessControlCreateWithFlags(
+        kCFAllocatorDefault, options.accessible, flags, &error)
+    else {
+      let reason = error.map { ($0.takeRetainedValue() as Error).localizedDescription } ?? "?"
+      throw CrossvaultError.invalidArgument(
+        "Cannot bind the item to user authentication with this accessibility: \(reason)")
+    }
+    try deleteItems(query(account: key, context: Authentication.silentContext()), "replace")
+    var add = query(account: key, sync: .exactly(false))
+    add[kSecAttrAccessControl as String] = access
+    add[kSecAttrDescription as String] = options.requirement.marker
+    add[kSecValueData as String] = data
+    let status = SecItemAdd(add as CFDictionary, nil)
+    guard status == errSecSuccess else { throw CrossvaultError.keychain(status, "add") }
+  }
+
+  private func copyData(_ key: String, in keychain: Keychain, context: LAContext? = nil) throws
+    -> Data?
+  {
+    var q = query(account: key, in: keychain, context: context)
     q[kSecReturnData as String] = true
     q[kSecMatchLimit as String] = kSecMatchLimitOne
     var result: AnyObject?
@@ -422,7 +628,15 @@ struct KeychainStore {
 
   /// Keys of the items in a keychain, filtered by prefix (case-sensitive).
   private func accounts(in keychain: Keychain, prefix: String?) throws -> [String] {
-    var q = query(in: keychain)
+    try items(in: keychain, prefix: prefix).map { $0.key }
+  }
+
+  /// The items in a keychain, filtered by prefix (case-sensitive), and
+  /// whether each is protected. Reads attributes only; never prompts.
+  private func items(in keychain: Keychain, prefix: String?) throws
+    -> [(key: String, protected: Bool)]
+  {
+    var q = query(in: keychain, context: Authentication.silentContext())
     q[kSecReturnAttributes as String] = true
     q[kSecMatchLimit as String] = kSecMatchLimitAll
     var result: AnyObject?
@@ -430,16 +644,22 @@ struct KeychainStore {
     if status == errSecItemNotFound { return [] }
     guard status == errSecSuccess else { throw CrossvaultError.keychain(status, "list") }
 
-    var keys: [String] = []
-    var seen = Set<String>()
+    var found: [(key: String, protected: Bool)] = []
+    var index: [String: Int] = [:]
     for item in result as? [[String: Any]] ?? [] {
       let raw = item[kSecAttrAccount as String]
       let key = raw as? String ?? (raw as? Data).flatMap { String(data: $0, encoding: .utf8) }
-      guard let key = key, seen.insert(key).inserted else { continue }
+      guard let key = key else { continue }
       if let prefix = prefix, !key.hasPrefix(prefix) { continue }
-      keys.append(key)
+      let protected = Self.isProtectedItem(item)
+      if let existing = index[key] {
+        if protected { found[existing].protected = true }
+        continue
+      }
+      index[key] = found.count
+      found.append((key: key, protected: protected))
     }
-    return keys
+    return found
   }
 
   /// Deletes every item a query built by `query(account:in:sync:)` matches.
@@ -493,6 +713,8 @@ struct KeychainStore {
       var q = fileQuery
       q[kSecUseDataProtectionKeychain as String] = true
       q[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
+      // Protected items are listed too, never unlocked: no prompt.
+      q[kSecUseAuthenticationContext as String] = Authentication.silentContext()
       do {
         return Set(try persistentRefs(q, operation))
       } catch let error as CrossvaultError
@@ -551,7 +773,8 @@ struct KeychainStore {
     // 1. Update an item with the same sync flag. kSecAttrAccessible is part
     //    of the update, so an item written by 1.x or another library moves
     //    to the configured class.
-    let updateQuery = query(account: key, sync: .exactly(sync))
+    let updateQuery = query(
+      account: key, sync: .exactly(sync), context: Authentication.silentContext())
     var status = SecItemUpdate(updateQuery as CFDictionary, attributes as CFDictionary)
     if status == errSecSuccess {
       try removeTwin(key)
@@ -574,7 +797,7 @@ struct KeychainStore {
     // 3. errSecDuplicateItem after errSecItemNotFound: an item exists that
     //    the update query does not match (for example one with a different
     //    access group default or written in another shape). Replace it.
-    try deleteItems(query(account: key), "replace")
+    try deleteItems(query(account: key, context: Authentication.silentContext()), "replace")
     status = SecItemAdd(addQuery as CFDictionary, nil)
     guard status == errSecSuccess else { throw CrossvaultError.keychain(status, "add") }
   }
@@ -582,7 +805,10 @@ struct KeychainStore {
   /// Deletes the item with the opposite sync flag, if any.
   private func removeTwin(_ key: String) throws {
     guard !mainIsFileKeychain else { return }
-    try deleteItems(query(account: key, sync: .exactly(!options.synchronizable)), "update")
+    try deleteItems(
+      query(
+        account: key, sync: .exactly(!options.synchronizable),
+        context: Authentication.silentContext()), "update")
   }
 
   /// Moves an item from the macOS file keychain into the data-protection
@@ -645,7 +871,8 @@ final class CrossvaultMethodHandler {
     let known = [
       CrossvaultChannel.existsKey, CrossvaultChannel.getValue, CrossvaultChannel.setValue,
       CrossvaultChannel.deleteValue, CrossvaultChannel.readAll, CrossvaultChannel.deleteAll,
-    ]
+      CrossvaultChannel.authenticationAvailability,
+    ] + FssKeychain.methods
     guard known.contains(method) else {
       result(FlutterMethodNotImplemented)
       return
@@ -667,6 +894,7 @@ final class CrossvaultMethodHandler {
   }
 
   private static func run(_ method: String, _ args: [String: Any]) throws -> Any? {
+    if FssKeychain.methods.contains(method) { return try FssKeychain.run(method, args) }
     let store = KeychainStore(options: try KeychainOptions(args))
     switch method {
     case CrossvaultChannel.existsKey:
@@ -684,6 +912,8 @@ final class CrossvaultMethodHandler {
       return nil
     case CrossvaultChannel.readAll:
       return try store.readAll(prefix: args[CrossvaultChannel.argKeyPrefix] as? String)
+    case CrossvaultChannel.authenticationAvailability:
+      return Authentication.availability(store.options).rawValue
     case CrossvaultChannel.deleteAll:
       try store.deleteAll(prefix: args[CrossvaultChannel.argKeyPrefix] as? String)
       return nil

@@ -114,6 +114,12 @@ in a file inside the sandbox.
 - Values are as safe as the user's keyring. A keyring with an empty
   password is stored unencrypted on disk.
 
+## Require authentication
+
+The Secret Service has no per-item authentication prompt.
+`setValue` with `requireAuthentication` throws `unsupported` (nothing is
+stored), and `authenticationAvailability()` returns `none`.
+
 ## Errors
 
 Every failure is a `CrossvaultException`. `nativeType` is the GError domain

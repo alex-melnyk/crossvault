@@ -4,6 +4,37 @@ package io.alexmelnyk.crossvault_android
 internal data class CallOptions(
     val resetOnError: Boolean = false,
     val migrateFromEncryptedSharedPreferences: Boolean = true,
+    /** Protection of the value `set` writes; `null` writes a plain value. */
+    val requirement: AuthLevel? = null,
+    val prompt: PromptTexts = PromptTexts(),
+)
+
+/** `CrossvaultAuthentication` values other than `none`. */
+internal enum class AuthLevel(val wireName: String, val envelopeVersion: Byte) {
+    BIOMETRIC_OR_DEVICE_CREDENTIAL("biometricOrDeviceCredential", 0x02),
+    BIOMETRIC_ONLY("biometricOnly", 0x03),
+    ;
+
+    companion object {
+        /** `null` for `none`; throws invalidArgument for an unknown name. */
+        fun fromWire(name: String?): AuthLevel? {
+            if (name == null || name == NONE) return null
+            return values().firstOrNull { it.wireName == name }
+                ?: throw CrossvaultError.invalidArgument("Unknown requireAuthentication \"$name\".")
+        }
+
+        fun ofEnvelope(version: Byte): AuthLevel? = values().firstOrNull { it.envelopeVersion == version }
+
+        const val NONE = "none"
+    }
+}
+
+/** Texts of the BiometricPrompt (`AuthenticationPrompt`). */
+internal data class PromptTexts(
+    val title: String = "Authentication required",
+    val subtitle: String? = null,
+    val reason: String = "Unlock your saved data.",
+    val cancel: String = "Cancel",
 )
 
 /**

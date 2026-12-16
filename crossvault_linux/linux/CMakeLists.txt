@@ -15,6 +15,9 @@ set(PLUGIN_NAME "crossvault_linux_plugin")
 list(APPEND PLUGIN_SOURCES
   "crossvault_linux_plugin.cc"
   "crossvault_linux_plugin_private.h"
+  "fss_json.h"
+  "fss_linux.cc"
+  "fss_linux.h"
   "serial_worker.cc"
   "serial_worker.h"
   "vault.cc"
@@ -92,6 +95,7 @@ FetchContent_MakeAvailable(googletest)
 # sources directly into the test binary rather than using the shared library.
 add_executable(${TEST_RUNNER}
   test/crossvault_linux_plugin_test.cc
+  test/fss_linux_test.cc
   ${PLUGIN_SOURCES}
 )
 apply_standard_settings(${TEST_RUNNER})

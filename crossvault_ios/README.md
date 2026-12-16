@@ -110,6 +110,24 @@ A `setValue` through crossvault rewrites the item with the configured
 class. The example app's integration test writes an item the way
 flutter_secure_storage does and reads it back.
 
+## Require authentication
+
+`requireAuthentication` (2.2.0) stores the item with a
+`SecAccessControl`: `.userPresence` for `biometricOrDeviceCredential`
+(Face ID, Touch ID or the passcode), `.biometryCurrentSet` for
+`biometricOnly` (enrolled biometrics only; a biometric change makes the
+item unreadable, reported as `keyInvalidated`).
+
+- Add `NSFaceIDUsageDescription` to `Info.plist`; without it, Face ID
+  reads fail.
+- Protected writes do not prompt. `getValue` and `readAll` prompt, with
+  `AuthenticationPrompt.reason` and `cancelLabel`; one prompt covers a
+  whole `readAll`. `existsKey`, `deleteValue` and `deleteAll` never prompt.
+- No passcode set: `setValue` throws `keystoreUnavailable`.
+- Not with `synchronizable: true` (`invalidArgument`).
+- `authenticationAvailability()` uses `LAContext.canEvaluatePolicy` and
+  never prompts.
+
 ## Errors
 
 | Keychain status | `CrossvaultErrorCode` |

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 final macosSource = File('macos/Classes/CrossvaultKeychain.swift');
 final iosSource =
     File('../crossvault_ios/ios/Classes/CrossvaultKeychain.swift');
+final fssSource = File('macos/Classes/FssKeychain.swift');
 
 void main() {
   test('CrossvaultKeychain.swift is the same in crossvault_ios', () {
@@ -41,6 +42,8 @@ void main() {
       'deleteValue': CrossvaultChannel.deleteValue,
       'readAll': CrossvaultChannel.readAll,
       'deleteAll': CrossvaultChannel.deleteAll,
+      'authenticationAvailability':
+          CrossvaultChannel.authenticationAvailability,
       'argKey': CrossvaultChannel.argKey,
       'argValue': CrossvaultChannel.argValue,
       'argKeyPrefix': CrossvaultChannel.argKeyPrefix,
@@ -50,12 +53,52 @@ void main() {
       'argSynchronizable': CrossvaultChannel.argSynchronizable,
       'argUseDataProtectionKeychain':
           CrossvaultChannel.argUseDataProtectionKeychain,
+      'argRequireAuthentication': CrossvaultChannel.argRequireAuthentication,
+      'argPromptReason': CrossvaultChannel.argPromptReason,
+      'argPromptCancel': CrossvaultChannel.argPromptCancel,
       'argMigrateFromFileKeychain':
           CrossvaultChannel.argMigrateFromFileKeychain,
       'detailNativeStatus': CrossvaultChannel.detailNativeStatus,
       'detailNativeType': CrossvaultChannel.detailNativeType,
       'detailUnreadableKeys': CrossvaultChannel.detailUnreadableKeys,
       'defaultService': MacOSOptions.defaultService,
+      'defaultPromptReason': AuthenticationPrompt.defaultReason,
+      'defaultPromptCancel': AuthenticationPrompt.defaultCancelLabel,
+    });
+  });
+
+  test('FssKeychain.swift is the same in crossvault_ios', () {
+    final ios = File('../crossvault_ios/ios/Classes/FssKeychain.swift');
+    if (!ios.existsSync()) {
+      markTestSkipped('crossvault_ios is not next to this package.');
+      return;
+    }
+    expect(
+      ios.readAsStringSync().replaceAll('\r\n', '\n'),
+      fssSource.readAsStringSync().replaceAll('\r\n', '\n'),
+    );
+  });
+
+  test('FssKeychain.swift strings match FlutterSecureStorageChannel', () {
+    final source = fssSource.readAsStringSync();
+    final strings = {
+      for (final m
+          in RegExp(r'static let (\w+) = "([^"]*)"\r?$', multiLine: true)
+              .allMatches(source))
+        m.group(1)!: m.group(2)!,
+    };
+    expect(strings, {
+      'readAll': FlutterSecureStorageChannel.readAll,
+      'delete': FlutterSecureStorageChannel.delete,
+      'argAccountName': FlutterSecureStorageChannel.argAccountName,
+      'argGroupId': FlutterSecureStorageChannel.argGroupId,
+      'argKeys': FlutterSecureStorageChannel.argKeys,
+      'resultValues': FlutterSecureStorageChannel.resultValues,
+      'resultFailures': FlutterSecureStorageChannel.resultFailures,
+      'failureCode': FlutterSecureStorageChannel.failureCode,
+      'failureMessage': FlutterSecureStorageChannel.failureMessage,
+      'defaultAccountName': FlutterSecureStorageSource.defaultAccountName,
+      'wrappedKeyPrefix': 'fss.wrapped.',
     });
   });
 
@@ -78,5 +121,27 @@ void main() {
         RegExp(r'case "(\w+)"').allMatches(body).map((m) => m.group(1)).toSet();
     expect(names, IOSAccessibility.values.map((v) => v.name).toSet());
     expect(names, MacOSAccessibility.values.map((v) => v.name).toSet());
+  });
+
+  test('Swift authentication names match the Dart enums', () {
+    final source = macosSource.readAsStringSync();
+    List<String?> casesOf(String name) {
+      final body = RegExp('enum $name: String \\{([^}]*)\\}')
+          .firstMatch(source)!
+          .group(1)!;
+      return RegExp(r'case (\w+)')
+          .allMatches(body)
+          .map((m) => m.group(1))
+          .toList();
+    }
+
+    expect(
+      casesOf('AuthenticationRequirement'),
+      CrossvaultAuthentication.values.map((v) => v.name).toList(),
+    );
+    expect(
+      casesOf('AuthenticationAvailability'),
+      AuthenticationAvailability.values.map((v) => v.name).toList(),
+    );
   });
 }

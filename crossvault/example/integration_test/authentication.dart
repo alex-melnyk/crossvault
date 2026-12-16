@@ -1,8 +1,9 @@
 // Integration tests for requireAuthentication that need no user: the
 // availability check, the platforms and options that reject it, a device
 // with no screen lock or Windows Hello, and plain values under a config
-// that asks for it. Reading a protected value needs a person at the device;
-// see "Require authentication" in crossvault/README.md.
+// that asks for it. Prompts are answered by simulated Face ID and
+// fingerprints in biometrics.dart (CI only); Mac Touch ID and Windows Hello
+// need a person, see "Require authentication" in crossvault/README.md.
 
 import 'dart:io';
 

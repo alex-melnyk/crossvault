@@ -172,23 +172,30 @@ jobs:
         id: sim
         run: |
           udid=$(xcrun simctl list devices available -j \
-            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone")) | select(.name | test("SE") | not)][0].udid')
           echo "Using simulator $udid"
           xcrun simctl boot "$udid"
           # Wait until the simulator has finished booting; an app launched
           # earlier may never connect to flutter test.
           xcrun simctl bootstatus "$udid" -b
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          # Face ID for the simulated-biometrics tests (an iPhone without a
+          # home button; the SE has Touch ID).
+          bash tool/ci_biometrics.sh enroll ios "$udid"
       - name: Integration tests
         working-directory: crossvault/example
         timeout-minutes: 35
         run: |
           flutter pub get
           run_tests() {
-            flutter test integration_test/plugin_integration_test.dart -d "${{ steps.sim.outputs.udid }}" --reporter expanded 2>&1 \
+            flutter test integration_test/plugin_integration_test.dart -d "${{ steps.sim.outputs.udid }}" --reporter expanded \
+              --dart-define=CROSSVAULT_IT_BIOMETRICS=true 2>&1 \
               | tee "$RUNNER_TEMP/flutter-test.log"
             return "${PIPESTATUS[0]}"
           }
+          # Answers the Face ID prompts of integration_test/biometrics.dart.
+          bash ../../tool/ci_biometrics.sh respond ios "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/flutter-test.log" &
+          trap 'kill %1 2>/dev/null' EXIT
           run_tests && exit 0
           # Retry once when flutter test lost the app before any test ran
           # (a simulator hiccup on hosted runners), not on a test failure.
@@ -413,4 +420,6 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: crossvault/example
-          script: flutter test integration_test -d emulator-5554
+          # Sets a PIN, enrolls a fingerprint and answers the prompts of
+          # integration_test/biometrics.dart.
+          script: bash ../../tool/ci_biometrics.sh run android -- flutter test integration_test -d emulator-5554 --dart-define=CROSSVAULT_IT_BIOMETRICS=true

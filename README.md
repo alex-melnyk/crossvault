@@ -104,8 +104,10 @@ On a pull request only the jobs for the packages you changed run. A change
 in `crossvault_platform_interface`, `tool/` or `.github/workflows/` runs
 everything. A change in `crossvault` (including `example/`) runs its package
 job and every integration job. A change in `crossvault_<platform>` runs that
-package job and that platform's integration job. Pushes to `main` and
-`develop` and manual runs always run everything.
+package job and that platform's integration job. A manual run (Actions, "Run
+workflow") of another branch picks its jobs the same way, from what the
+branch changed since it left `main`; tick `full` to run everything. Pushes
+to `main` and `develop`, and manual runs of them, always run everything.
 
 ## License
 

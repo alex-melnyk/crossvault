@@ -5,7 +5,10 @@
 #   example analysis and every integration job;
 # - a change in crossvault_<platform> runs that package job and that
 #   platform's integration job only.
-# Pushes to main/develop and manual runs always run everything.
+# A manual run (workflow_dispatch) of any other branch picks its jobs the
+# same way, from the branch's changes since it left main; its `full` input
+# forces everything. Pushes to main/develop, and manual runs of main or
+# develop, always run everything.
 name: CI
 
 on:
@@ -14,6 +17,11 @@ on:
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
+    inputs:
+      full:
+        description: Run every job, not only those for the changed packages
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -38,10 +46,18 @@ jobs:
       web: ${{ steps.plan.outputs.web }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A manual run compares the branch with main, which needs history.
+          fetch-depth: 0
       - uses: dorny/paths-filter@v3
         id: filter
-        if: github.event_name == 'pull_request'
+        if: >-
+          github.event_name == 'pull_request' ||
+          (github.event_name == 'workflow_dispatch' && !inputs.full &&
+          github.ref_name != 'main' && github.ref_name != 'develop')
         with:
+          # Ignored on pull requests, which compare with their base branch.
+          base: main
           filters: |
             ci: ['.github/workflows/**', 'tool/**']
             crossvault_platform_interface: ['crossvault_platform_interface/**']
@@ -55,12 +71,14 @@ jobs:
       - name: Plan the jobs
         id: plan
         env:
-          EVENT: ${{ github.event_name }}
+          # true when the filter ran (a pull request or a partial manual
+          # run); otherwise every job runs.
+          FILTERED: ${{ steps.filter.outcome == 'success' }}
           FILTER: ${{ toJSON(steps.filter.outputs) }}
         run: |
-          changed() { [ "$EVENT" != pull_request ] || [ "$(echo "$FILTER" | jq -r --arg k "$1" '.[$k]')" = true ]; }
+          changed() { [ "$FILTERED" != true ] || [ "$(echo "$FILTER" | jq -r --arg k "$1" '.[$k]')" = true ]; }
           all=false
-          if [ "$EVENT" != pull_request ] || changed ci || changed crossvault_platform_interface; then all=true; fi
+          if [ "$FILTERED" != true ] || changed ci || changed crossvault_platform_interface; then all=true; fi
           sel() { # sel <package> [app]: run for $all, the package itself or (app) crossvault
             { [ "$all" = true ] || changed "$1" || { [ "${2:-}" = app ] && changed crossvault; }; } && echo true || echo false
           }

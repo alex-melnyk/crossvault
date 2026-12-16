@@ -24,6 +24,9 @@ never lose a value without telling the app.
 | Linux | The desktop keyring (GNOME Keyring or KWallet) | Unlocked when the user logs in. Not available without a desktop keyring. |
 | Web | Encrypted in the browser's IndexedDB storage | Safe from other sites and from copies of the disk, but not from scripts running on your own site. Clearing site data deletes everything. |
 
+<!-- Diagram sources: doc/how-it-works.svg and doc/read-results.svg. Edit the SVG files directly. -->
+<p align="center"><img src="https://raw.githubusercontent.com/alex-melnyk/crossvault/main/crossvault/doc/how-it-works.svg" alt="How a call flows: your app calls crossvault, which runs one call at a time and throws typed errors. The platform interface picks the options for this platform, and the platform package stores the value: Keychain on iOS and macOS, AES-256-GCM with a key in Android Keystore on Android, DPAPI-encrypted files on Windows, the Secret Service keyring on Linux, and Web Crypto with IndexedDB on the web."/></p>
+
 > 2.0 changes defaults and error handling. Coming from 1.x? Read
 > [MIGRATION.md](MIGRATION.md).
 
@@ -62,6 +65,8 @@ await vault.deleteAll();
 Every method throws only `CrossvaultException`. `getValue` returns `null`
 only when the key does not exist: a value that exists but cannot be read
 throws, so the app never mistakes "locked" or "broken" for "missing".
+
+<p align="center"><img src="https://raw.githubusercontent.com/alex-melnyk/crossvault/main/crossvault/doc/read-results.svg" alt="What getValue returns: the value when it is stored and readable; null when the key is not stored. Otherwise it throws CrossvaultException: deviceLocked when the device or keyring is locked (the value is still there, retry after unlock); keyInvalidated when the encryption key is gone (the value is lost, sign in again); dataCorrupted when the value cannot be decrypted (the value is lost, delete it and sign in again); keystoreUnavailable or unsupported when the store cannot be used here (handle it or fall back)."/></p>
 
 ```dart
 try {

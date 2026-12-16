@@ -25,6 +25,8 @@ is never lost without the app being told.
 | Linux | The desktop keyring (GNOME Keyring or KWallet) | Unlocked when the user logs in. Not available without a desktop keyring. |
 | Web | Encrypted in the browser's IndexedDB storage | Safe from other sites and from copies of the disk, but not from scripts running on your own site. Clearing site data deletes everything. |
 
+<p align="center"><img src="crossvault/doc/how-it-works.svg" alt="How a call flows: your app calls crossvault, which runs one call at a time and throws typed errors. The platform interface picks the options for this platform, and the platform package stores the value: Keychain on iOS and macOS, AES-256-GCM with a key in Android Keystore on Android, DPAPI-encrypted files on Windows, the Secret Service keyring on Linux, and Web Crypto with IndexedDB on the web."/></p>
+
 ```yaml
 dependencies:
   crossvault: ^2.2.0
@@ -35,6 +37,8 @@ final vault = Crossvault();
 await vault.setValue('api_token', token);
 final value = await vault.getValue('api_token'); // null if missing
 ```
+
+<p align="center"><img src="crossvault/doc/read-results.svg" alt="What getValue returns: the value when it is stored and readable; null when the key is not stored. Otherwise it throws CrossvaultException: deviceLocked when the device or keyring is locked (the value is still there, retry after unlock); keyInvalidated when the encryption key is gone (the value is lost, sign in again); dataCorrupted when the value cannot be decrypted (the value is lost, delete it and sign in again); keystoreUnavailable or unsupported when the store cannot be used here (handle it or fall back)."/></p>
 
 **Full documentation:** [crossvault/README.md](crossvault/README.md).
 Coming from 1.x? Read [MIGRATION.md](crossvault/MIGRATION.md).
@@ -84,19 +88,6 @@ everything. A change in `crossvault` (including `example/`) runs its package
 job and every integration job. A change in `crossvault_<platform>` runs that
 package job and that platform's integration job. Pushes to `main` and
 `develop` and manual runs always run everything.
-
-## Releasing
-
-Packages are published from GitHub Actions
-([publish.yml](.github/workflows/publish.yml)) when a tag
-`<package>-v<version>` is pushed, for example
-`crossvault_platform_interface-v2.0.0`. The tag version must match the
-package's `pubspec.yaml`. Publish in dependency order, waiting for each run:
-
-1. `crossvault_platform_interface`
-2. `crossvault_android`, `crossvault_ios`, `crossvault_macos`, `crossvault_windows`,
-   `crossvault_linux`, `crossvault_web`
-3. `crossvault`
 
 ## License
 

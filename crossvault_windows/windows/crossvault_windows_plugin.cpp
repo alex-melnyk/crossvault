@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 
+#include "fss_windows.h"
 #include "vault.h"
 #include "vault_internal.h"
 
@@ -34,6 +35,13 @@ constexpr char kArgMigrate[] = "migrateFromCredentialManager";
 constexpr char kArgStorageDirectory[] = "storageDirectory";
 constexpr char kArgPersist[] = "persist";
 constexpr char kArgUseTpm[] = "useTPM";
+
+// FlutterSecureStorageChannel method and argument names.
+constexpr char kFssReadAll[] = "fssReadAll";
+constexpr char kFssDelete[] = "fssDelete";
+constexpr char kArgFssDirectory[] = "fssWindowsDirectory";
+constexpr char kArgFssLegacyPrefix[] = "fssWindowsLegacyPrefix";
+constexpr char kArgFssKeys[] = "fssKeys";
 
 const EncodableValue* Find(const EncodableMap& args, const char* name) {
   auto it = args.find(EncodableValue(name));
@@ -134,6 +142,57 @@ StoreOptions ParseOptions(const EncodableMap& args) {
   return options;
 }
 
+fss::Source ParseFssSource(const EncodableMap& args) {
+  std::optional<std::wstring> directory;
+  if (auto text = OptionalString(args, kArgFssDirectory)) {
+    directory = internal::Utf8ToWide(*text);
+    if (!IsAbsolute(*directory)) {
+      throw MakeError(error_code::kInvalidArgument,
+                      "FlutterSecureStorageSource.windowsDirectory must be an "
+                      "absolute path.");
+    }
+  }
+  return fss::MakeSource(directory, OptionalString(args, kArgFssLegacyPrefix));
+}
+
+std::vector<std::string> ParseFssKeys(const EncodableMap& args) {
+  const EncodableValue* value = Find(args, kArgFssKeys);
+  const auto* list = value == nullptr ? nullptr : std::get_if<EncodableList>(value);
+  if (list == nullptr) {
+    throw MakeError(error_code::kInvalidArgument,
+                    "Argument 'fssKeys' must be a list of strings.");
+  }
+  std::vector<std::string> keys;
+  for (const auto& item : *list) {
+    const auto* key = std::get_if<std::string>(&item);
+    if (key == nullptr) {
+      throw MakeError(error_code::kInvalidArgument,
+                      "Argument 'fssKeys' must be a list of strings.");
+    }
+    keys.push_back(*key);
+  }
+  return keys;
+}
+
+EncodableValue FssReadAll(const EncodableMap& args) {
+  const fss::ReadResult read = fss::Read(ParseFssSource(args));
+  EncodableMap values;
+  for (const auto& [key, value] : read.values) {
+    values[EncodableValue(key)] = EncodableValue(value);
+  }
+  EncodableMap failures;
+  for (const auto& [key, error] : read.failures) {
+    failures[EncodableValue(key)] = EncodableValue(EncodableMap{
+        {EncodableValue("code"), EncodableValue(error.code)},
+        {EncodableValue("message"), EncodableValue(error.message)},
+    });
+  }
+  return EncodableValue(EncodableMap{
+      {EncodableValue("values"), EncodableValue(std::move(values))},
+      {EncodableValue("failures"), EncodableValue(std::move(failures))},
+  });
+}
+
 EncodableValue Details(const VaultError& error) {
   EncodableMap details;
   if (error.native_status) {
@@ -184,7 +243,12 @@ void CrossvaultWindowsPlugin::HandleMethodCall(
     if (args == nullptr) {
       throw MakeError(error_code::kInvalidArgument, "Arguments must be a map.");
     }
-    if (method == "existsKey") {
+    if (method == kFssReadAll) {
+      result->Success(FssReadAll(*args));
+    } else if (method == kFssDelete) {
+      fss::Delete(ParseFssSource(*args), ParseFssKeys(*args));
+      result->Success();
+    } else if (method == "existsKey") {
       const StoreOptions options = ParseOptions(*args);
       result->Success(
           EncodableValue(ExistsKey(options, RequiredString(*args, kArgKey))));

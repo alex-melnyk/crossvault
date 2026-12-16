@@ -6,6 +6,7 @@ library;
 export 'package:crossvault_platform_interface/src/channel_contract.dart';
 export 'package:crossvault_platform_interface/src/crossvault_exception.dart';
 export 'package:crossvault_platform_interface/src/crossvault_platform.dart';
+export 'package:crossvault_platform_interface/src/flutter_secure_storage.dart';
 export 'package:crossvault_platform_interface/src/method_channel_crossvault.dart';
 export 'package:crossvault_platform_interface/src/options/android_options.dart';
 export 'package:crossvault_platform_interface/src/options/authentication.dart';

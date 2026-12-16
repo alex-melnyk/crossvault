@@ -260,6 +260,45 @@ class FakeCrossvaultPlatform extends CrossvaultPlatform {
         },
       );
 
+  /// flutter_secure_storage values that [readFlutterSecureStorage] returns,
+  /// by source.
+  final Map<FlutterSecureStorageSource, Map<String, String>>
+      flutterSecureStorage = {};
+
+  /// flutter_secure_storage keys that exist but cannot be read, by source.
+  final Map<FlutterSecureStorageSource, Map<String, CrossvaultException>>
+      flutterSecureStorageFailures = {};
+
+  @override
+  Future<FlutterSecureStorageData> readFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+  ) =>
+      _run(
+        const FakeCrossvaultCall(FlutterSecureStorageChannel.readAll),
+        () {
+          source.validate();
+          return FlutterSecureStorageData(
+            values: Map.of(flutterSecureStorage[source] ?? const {}),
+            failures: Map.of(flutterSecureStorageFailures[source] ?? const {}),
+          );
+        },
+      );
+
+  @override
+  Future<void> deleteFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+    List<String> keys,
+  ) =>
+      _run(
+        const FakeCrossvaultCall(FlutterSecureStorageChannel.delete),
+        () {
+          source.validate();
+          flutterSecureStorage[source]?.removeWhere((k, _) => keys.contains(k));
+          flutterSecureStorageFailures[source]
+              ?.removeWhere((k, _) => keys.contains(k));
+        },
+      );
+
   @override
   Future<void> deleteAll({String? prefix, CrossvaultOptions? options}) => _run(
         FakeCrossvaultCall(

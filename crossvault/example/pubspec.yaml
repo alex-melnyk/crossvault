@@ -36,6 +36,10 @@ dev_dependencies:
     sdk: flutter
   flutter_test:
     sdk: flutter
+  # Integration tests of Crossvault.importFromFlutterSecureStorage write
+  # their fixtures with the real plugin. The crossvault packages themselves
+  # do not depend on it.
+  flutter_secure_storage: ^11.2.0
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

@@ -14,6 +14,14 @@
   `none`, so existing implementations keep compiling.
 * `FakeCrossvaultPlatform` simulates protected values: `availability`,
   `authenticate`, `prompts`.
+* `FlutterSecureStorageSource`, `FlutterSecureStorageData` and
+  `FlutterSecureStorageChannel` (`fssReadAll`, `fssDelete`) for the
+  flutter_secure_storage import (#21).
+* `CrossvaultPlatform.readFlutterSecureStorage` and
+  `deleteFlutterSecureStorage`, implemented by `MethodChannelCrossvault`.
+  The default implementation throws `UnimplementedError`.
+* `FakeCrossvaultPlatform.flutterSecureStorage` and
+  `flutterSecureStorageFailures` hold fake flutter_secure_storage data.
 
 ## 2.1.0
 

@@ -2,6 +2,10 @@
 
 * `setValue` with `requireAuthentication` throws `unsupported` and stores
   nothing; `authenticationAvailability` returns `none` (#20).
+* Reads and deletes flutter_secure_storage's Secret Service items for
+  `Crossvault.importFromFlutterSecureStorage` (#21), including items
+  written with a wrong `xdg:schema` by flutter_secure_storage_linux before
+  4.0.
 * Requires crossvault_platform_interface 2.2.0.
 
 ## 2.1.0

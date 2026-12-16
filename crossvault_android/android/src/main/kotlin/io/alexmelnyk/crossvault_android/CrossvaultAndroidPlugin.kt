@@ -3,6 +3,7 @@ package io.alexmelnyk.crossvault_android
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import io.alexmelnyk.crossvault_android.fss.FssMethods
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -59,6 +60,10 @@ class CrossvaultAndroidPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
     }
 
     override fun onMethodCall(call: MethodCall, result: Result) {
+        if (FssMethods.handles(call.method)) {
+            FssMethods.handle(context, call, result, mainHandler)
+            return
+        }
         if (call.method !in METHODS) {
             result.notImplemented()
             return

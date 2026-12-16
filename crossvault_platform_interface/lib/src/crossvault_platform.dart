@@ -1,4 +1,5 @@
 import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
+import 'package:crossvault_platform_interface/src/flutter_secure_storage.dart';
 import 'package:crossvault_platform_interface/src/method_channel_crossvault.dart';
 import 'package:crossvault_platform_interface/src/options/authentication.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
@@ -132,5 +133,30 @@ abstract class CrossvaultPlatform extends PlatformInterface {
     CrossvaultOptions? options,
   }) async {
     return AuthenticationAvailability.none;
+  }
+
+  /// Reads every value flutter_secure_storage stored in [source].
+  ///
+  /// Never creates anything: a source that does not exist reads as empty.
+  /// A value that exists but cannot be read is listed in
+  /// [FlutterSecureStorageData.failures]; the call throws only when the
+  /// source as a whole cannot be read.
+  Future<FlutterSecureStorageData> readFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+  ) {
+    throw UnimplementedError(
+      'readFlutterSecureStorage() has not been implemented.',
+    );
+  }
+
+  /// Deletes the values of [keys] from flutter_secure_storage's [source].
+  /// Missing keys are ignored.
+  Future<void> deleteFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+    List<String> keys,
+  ) {
+    throw UnimplementedError(
+      'deleteFlutterSecureStorage() has not been implemented.',
+    );
   }
 }

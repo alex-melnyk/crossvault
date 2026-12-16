@@ -272,6 +272,44 @@ Details are in each platform package's README:
 [Web](../crossvault_web/README.md).
 [Linux](../crossvault_linux/README.md).
 
+## Import from flutter_secure_storage
+
+`importFromFlutterSecureStorage` copies an app's
+[flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage)
+values (9.x to 11.x) into crossvault in one call. Each platform reads
+flutter_secure_storage's own layout natively, so the app does not need that
+plugin any more.
+
+```dart
+final report = await vault.importFromFlutterSecureStorage(
+  deleteSource: true, // delete the old values once all are in crossvault
+);
+if (!report.isComplete) {
+  // report.failed: key -> CrossvaultException; the source was kept.
+}
+```
+
+* It is safe to call on every start: keys that already exist in crossvault
+  are skipped (`report.skipped`) unless `overwrite: true`.
+* Every value is read back after it is written. With `deleteSource: true`
+  the source is deleted only when no key failed, and only the keys that
+  were imported or skipped. A failed delete is reported in
+  `report.deleteError`, not thrown.
+* It throws only when the source cannot be read at all, for example a
+  locked keyring. Values are written to the store of `config` (or the
+  configured default).
+* If the app used non-default flutter_secure_storage options, describe
+  them with `FlutterSecureStorageSource`: for example `accountName` and
+  `groupId` (iOS, macOS), `storageNamespace` or `sharedPreferencesName` and
+  `preferencesKeyPrefix` (Android), `webPublicKey`, `webWrapKey` and
+  `webUseSessionStorage` (web).
+
+Not imported: Apple Secure Enclave values (`useSecureEnclave`), Android
+values behind a biometric prompt (`enforceBiometrics`, reported as
+`authFailed`), and Linux values in a Flatpak or Snap file backend. Every
+format, with the flutter_secure_storage versions that wrote it, is in
+[FLUTTER_SECURE_STORAGE_FORMATS.md](FLUTTER_SECURE_STORAGE_FORMATS.md).
+
 ## Testing your app
 
 Use the in-memory fake:

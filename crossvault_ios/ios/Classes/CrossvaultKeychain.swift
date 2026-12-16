@@ -758,7 +758,7 @@ final class CrossvaultMethodHandler {
       CrossvaultChannel.existsKey, CrossvaultChannel.getValue, CrossvaultChannel.setValue,
       CrossvaultChannel.deleteValue, CrossvaultChannel.readAll, CrossvaultChannel.deleteAll,
       CrossvaultChannel.authenticationAvailability,
-    ]
+    ] + FssKeychain.methods
     guard known.contains(method) else {
       result(FlutterMethodNotImplemented)
       return
@@ -780,6 +780,7 @@ final class CrossvaultMethodHandler {
   }
 
   private static func run(_ method: String, _ args: [String: Any]) throws -> Any? {
+    if FssKeychain.methods.contains(method) { return try FssKeychain.run(method, args) }
     let store = KeychainStore(options: try KeychainOptions(args))
     switch method {
     case CrossvaultChannel.existsKey:

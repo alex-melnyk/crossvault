@@ -2,6 +2,9 @@
 
 * `setValue` with `requireAuthentication` throws `unsupported` and stores
   nothing; `authenticationAvailability` returns `none` (#20).
+* Reads and deletes flutter_secure_storage's `localStorage` or
+  `sessionStorage` entries for `Crossvault.importFromFlutterSecureStorage`
+  (#21), with a raw or wrapped (`wrapKey`, `wrapKeyIv`) key.
 * Requires crossvault_platform_interface 2.2.0.
 
 ## 2.1.0

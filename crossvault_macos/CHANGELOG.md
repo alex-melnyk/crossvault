@@ -7,6 +7,10 @@
   `existsKey`, `deleteValue` and `deleteAll` never prompt.
 * `authenticationAvailability` through `LAContext.canEvaluatePolicy`.
 * Links LocalAuthentication. Needs the data-protection keychain.
+* Reads and deletes flutter_secure_storage Keychain items for
+  `Crossvault.importFromFlutterSecureStorage` (#21), in both the
+  data-protection and the file-based keychain, without showing a prompt.
+  Secure Enclave items (`useSecureEnclave`) are reported as unsupported.
 * Requires crossvault_platform_interface 2.2.0.
 
 ## 2.0.0

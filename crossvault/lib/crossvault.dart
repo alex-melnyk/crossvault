@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:crossvault/src/flutter_secure_storage_import.dart';
 import 'package:crossvault/src/operation_queue.dart';
 import 'package:crossvault_platform_interface/crossvault_platform_interface.dart';
 import 'package:flutter/foundation.dart';
@@ -20,6 +21,7 @@ export 'package:crossvault_platform_interface/crossvault_platform_interface.dart
         CrossvaultErrorCode,
         CrossvaultException,
         CrossvaultOptions,
+        FlutterSecureStorageSource,
         IOSAccessibility,
         IOSOptions,
         LinuxOptions,
@@ -29,6 +31,8 @@ export 'package:crossvault_platform_interface/crossvault_platform_interface.dart
         WindowsOptions,
         WindowsPersist,
         WindowsStorageBackend;
+export 'package:crossvault/src/flutter_secure_storage_import.dart'
+    show CrossvaultImportReport;
 
 /// Secure key-value storage backed by the platform's key store.
 ///
@@ -236,5 +240,50 @@ class Crossvault {
   }) {
     final options = _resolveOptions(config);
     return _run((p) => p.authenticationAvailability(options: options));
+  }
+
+  /// Copies every value flutter_secure_storage stored into this store, on
+  /// every platform, so an app can switch in one release.
+  ///
+  /// Reads flutter_secure_storage's own formats natively (9.x to 11.x, see
+  /// FLUTTER_SECURE_STORAGE_FORMATS.md); the app does not need that plugin.
+  /// Pass [source] when the app gave flutter_secure_storage non-default
+  /// options. Values go to the store selected by [config] and the global
+  /// configuration, like [setValue].
+  ///
+  /// Safe to call on every start: a key crossvault already has is skipped,
+  /// unless [overwrite] is set. Each imported value is read back and
+  /// compared. With [deleteSource], the imported and skipped values are
+  /// deleted from flutter_secure_storage, only after every value was
+  /// imported or skipped; when any key failed, the source is left
+  /// untouched.
+  ///
+  /// Keys that cannot be imported are listed in
+  /// [CrossvaultImportReport.failed]; the call throws
+  /// [CrossvaultException] only when the source as a whole cannot be read
+  /// (for example a locked keyring).
+  ///
+  /// ```dart
+  /// final report = await Crossvault().importFromFlutterSecureStorage(
+  ///   deleteSource: true,
+  /// );
+  /// if (!report.isComplete) log('Not imported: ${report.failed}');
+  /// ```
+  Future<CrossvaultImportReport> importFromFlutterSecureStorage({
+    FlutterSecureStorageSource? source,
+    bool overwrite = false,
+    bool deleteSource = false,
+    CrossvaultConfig? config,
+  }) {
+    final options = _resolveOptions(config);
+    return _run(
+      (p) => importFlutterSecureStorage(
+        p,
+        source: source ?? const FlutterSecureStorageSource(),
+        options: options,
+        overwrite: overwrite,
+        deleteSource: deleteSource,
+      ),
+    );
   }
 }

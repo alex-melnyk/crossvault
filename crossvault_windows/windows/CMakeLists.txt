@@ -20,6 +20,9 @@ set(PLUGIN_NAME "crossvault_windows_plugin")
 list(APPEND PLUGIN_SOURCES
   "crossvault_windows_plugin.cpp"
   "crossvault_windows_plugin.h"
+  "fss_json.h"
+  "fss_windows.cpp"
+  "fss_windows.h"
   "hello_windows.cpp"
   "hello_windows.h"
   "vault.cpp"
@@ -102,6 +105,7 @@ FetchContent_MakeAvailable(googletest)
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
   test/crossvault_windows_plugin_test.cpp
+  test/fss_windows_test.cpp
   test/legacy_v1_plugin.cpp
   ${PLUGIN_SOURCES}
 )

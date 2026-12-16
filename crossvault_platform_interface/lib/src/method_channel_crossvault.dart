@@ -1,6 +1,7 @@
 import 'package:crossvault_platform_interface/src/channel_contract.dart';
 import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
 import 'package:crossvault_platform_interface/src/crossvault_platform.dart';
+import 'package:crossvault_platform_interface/src/flutter_secure_storage.dart';
 import 'package:crossvault_platform_interface/src/options/authentication.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:flutter/foundation.dart';
@@ -122,6 +123,31 @@ class MethodChannelCrossvault extends CrossvaultPlatform {
     return AuthenticationAvailability.fromWire(result);
   }
 
+  @override
+  Future<FlutterSecureStorageData> readFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+  ) async {
+    source.validate();
+    final raw = await _invokeRaw<Object>(
+      FlutterSecureStorageChannel.readAll,
+      source.toChannelArguments(),
+    );
+    return FlutterSecureStorageData.fromChannel(raw);
+  }
+
+  @override
+  Future<void> deleteFlutterSecureStorage(
+    FlutterSecureStorageSource source,
+    List<String> keys,
+  ) async {
+    source.validate();
+    if (keys.isEmpty) return;
+    await _invokeRaw<void>(FlutterSecureStorageChannel.delete, {
+      ...source.toChannelArguments(),
+      FlutterSecureStorageChannel.argKeys: keys,
+    });
+  }
+
   /// Builds the argument map for a call. Visible for tests.
   @visibleForTesting
   Map<String, Object?> buildArguments({
@@ -156,6 +182,13 @@ class MethodChannelCrossvault extends CrossvaultPlatform {
       hasPrefix: hasPrefix,
       options: options,
     );
+    return _invokeRaw<T>(method, arguments);
+  }
+
+  Future<T?> _invokeRaw<T>(
+    String method,
+    Map<String, Object?> arguments,
+  ) async {
     try {
       return await methodChannel.invokeMethod<T>(method, arguments);
     } on PlatformException catch (e, stackTrace) {

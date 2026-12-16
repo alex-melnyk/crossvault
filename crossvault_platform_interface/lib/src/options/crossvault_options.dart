@@ -1,7 +1,7 @@
 /// Base class for platform-specific options.
 ///
 /// Each platform has its own subclass: `IOSOptions`, `MacOSOptions`,
-/// `AndroidOptions` and `WindowsOptions`.
+/// `AndroidOptions`, `WindowsOptions` and `WebOptions`.
 ///
 /// Fields that were not passed to the constructor are "unset": they read as
 /// the documented default, and [merge] lets the other side's set fields win

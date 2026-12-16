@@ -1,3 +1,11 @@
+## 2.1.0
+
+* `WebOptions` (`prefix`, the store namespace) and `CrossvaultConfig.web`
+  for crossvault_web (#18).
+* `CrossvaultConfig.optionsFor` takes `isWeb`: on the web it returns the
+  web options whatever the browser's operating system.
+* `FakeCrossvaultPlatform` keeps web stores apart by `WebOptions.prefix`.
+
 ## 2.0.0
 
 * **Breaking:** `CrossvaultPlatform.deleteAll` takes `prefix`; new

@@ -237,6 +237,38 @@ void main() {
     });
   });
 
+  group('WebOptions', () {
+    test('defaults, merge and channel arguments', () {
+      expect(const WebOptions().prefix, 'crossvault');
+      expect(const WebOptions().toChannelArguments(), {
+        'namespace': 'crossvault',
+      });
+      expect(
+        const WebOptions(prefix: 'a').merge(const WebOptions()).prefix,
+        'a',
+      );
+      expect(
+        const WebOptions(prefix: 'a').merge(const WebOptions(prefix: 'b')),
+        const WebOptions(prefix: 'b'),
+      );
+      expect(
+        const WebOptions(prefix: 'a').merge(const WindowsOptions()),
+        const WebOptions(prefix: 'a'),
+      );
+    });
+
+    test('validation', () {
+      for (final bad in ['', 'a/b', 'a b', 'a:b']) {
+        expect(
+          () => WebOptions(prefix: bad).validate(),
+          throwsInvalidArgument(),
+          reason: bad,
+        );
+      }
+      const WebOptions(prefix: 'My_store-1.v2').validate();
+    });
+  });
+
   group('CrossvaultConfig', () {
     test('optionsFor picks the platform', () {
       const config = CrossvaultConfig(
@@ -250,6 +282,38 @@ void main() {
       expect(config.optionsFor(TargetPlatform.android), isA<AndroidOptions>());
       expect(config.optionsFor(TargetPlatform.windows), isA<WindowsOptions>());
       expect(config.optionsFor(TargetPlatform.linux), isNull);
+    });
+
+    test('optionsFor picks web options on the web, whatever the OS', () {
+      const config = CrossvaultConfig(
+        windows: WindowsOptions(prefix: 'w'),
+        web: WebOptions(prefix: 'b'),
+      );
+      expect(
+        config.optionsFor(TargetPlatform.windows, isWeb: true),
+        const WebOptions(prefix: 'b'),
+      );
+      expect(
+        config.optionsFor(TargetPlatform.windows),
+        isA<WindowsOptions>(),
+      );
+      expect(
+        const CrossvaultConfig().optionsFor(TargetPlatform.iOS, isWeb: true),
+        isNull,
+      );
+    });
+
+    test('merge keeps web options', () {
+      final merged = const CrossvaultConfig(web: WebOptions(prefix: 'a'))
+          .merge(const CrossvaultConfig(ios: IOSOptions()));
+      expect(merged.web!.prefix, 'a');
+      expect(
+        const CrossvaultConfig(web: WebOptions(prefix: 'a'))
+            .merge(const CrossvaultConfig(web: WebOptions(prefix: 'b')))
+            .web!
+            .prefix,
+        'b',
+      );
     });
 
     test('merge is field by field', () {

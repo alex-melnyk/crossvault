@@ -21,6 +21,7 @@ never lose a value without telling the app.
 | macOS | Data-protection Keychain | `afterFirstUnlockThisDeviceOnly`, no iCloud sync |
 | Android | AES-256-GCM, key in Android Keystore | key never leaves Keystore; store excluded from backup |
 | Windows | DPAPI-encrypted files in `%LOCALAPPDATA%` | per user, does not roam |
+| Web | AES-256-GCM (Web Crypto), non-extractable key in IndexedDB | this origin only; no protection against XSS (see [Web](#web)) |
 
 > 2.0 changes defaults and error handling. Coming from 1.x? Read
 > [MIGRATION.md](MIGRATION.md).
@@ -108,6 +109,7 @@ await Crossvault.init(
     macos: MacOSOptions(service: 'com.example.app'),
     android: AndroidOptions(sharedPreferencesName: 'example_vault'),
     windows: WindowsOptions(prefix: 'example_vault'),
+    web: WebOptions(prefix: 'example_vault'),
   ),
 );
 
@@ -137,6 +139,7 @@ await vault.setValue(
 | `WindowsOptions.migrateFromCredentialManager` | `true` | Moves 1.x Credential Manager entries |
 | `WindowsOptions.storageDirectory` | `null` | Absolute path; default under `%LOCALAPPDATA%` |
 | `WindowsOptions.useTPM` | `false` | Throws if the TPM is not usable; no silent fallback |
+| `WebOptions.prefix` | `crossvault` | Store namespace: the IndexedDB database `crossvault:<prefix>` |
 
 ## Guarantees
 
@@ -161,12 +164,28 @@ await vault.setValue(
   transfer. A restored copy can never be decrypted, because Keystore keys
   are not backed up.
 - **Windows:** nothing to set up.
+- **Web:** serve the app over HTTPS (or `localhost`); see [Web](#web).
+
+### Web
+
+Values are encrypted with AES-256-GCM through Web Crypto. Each store
+(`WebOptions.prefix`) is an IndexedDB database with its own
+non-extractable key. Works with dart2js and dart2wasm. Know the limits:
+
+- It protects values at rest and from other origins. It does **not**
+  protect against script running on your own origin (XSS, a compromised
+  dependency): that script can use the key to decrypt every value.
+- Clearing site data deletes the values and the key. Private windows lose
+  them when they close.
+- Web Crypto needs a secure context: HTTPS or `localhost`. Elsewhere every
+  call throws `unsupported`.
 
 Details are in each platform package's README:
 [iOS](../crossvault_ios/README.md),
 [macOS](../crossvault_macos/README.md),
 [Android](../crossvault_android/README.md),
-[Windows](../crossvault_windows/README.md).
+[Windows](../crossvault_windows/README.md),
+[Web](../crossvault_web/README.md).
 
 ## Testing your app
 
@@ -190,6 +209,7 @@ setUp(() {
 | [crossvault_ios](../crossvault_ios) | iOS implementation |
 | [crossvault_macos](../crossvault_macos) | macOS implementation |
 | [crossvault_windows](../crossvault_windows) | Windows implementation |
+| [crossvault_web](../crossvault_web) | Web implementation |
 
 ## Development
 

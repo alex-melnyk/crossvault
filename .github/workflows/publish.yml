@@ -7,7 +7,7 @@ name: Publish to pub.dev
 # a release of every package push the tags in this order, waiting for each
 # run to finish:
 #   1. crossvault_platform_interface-v<version>
-#   2. crossvault_android / _ios / _macos / _windows -v<version>
+#   2. crossvault_android / _ios / _macos / _windows / _web -v<version>
 #   3. crossvault-v<version>
 on:
   push:
@@ -48,7 +48,13 @@ jobs:
       - working-directory: ${{ steps.pkg.outputs.dir }}
         run: flutter analyze
       - working-directory: ${{ steps.pkg.outputs.dir }}
-        run: flutter test
+        # crossvault_web tests run in a browser.
+        run: |
+          if [ "${{ steps.pkg.outputs.dir }}" = crossvault_web ]; then
+            flutter test --platform chrome
+          else
+            flutter test
+          fi
       - run: git status --short
       - working-directory: ${{ steps.pkg.outputs.dir }}
         run: flutter pub publish --force

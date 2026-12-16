@@ -15,5 +15,6 @@ export 'package:crossvault_platform_interface/src/options/ios_options.dart';
 export 'package:crossvault_platform_interface/src/options/macos_accessibility.dart';
 export 'package:crossvault_platform_interface/src/options/macos_options.dart';
 export 'package:crossvault_platform_interface/src/options/storage_backends.dart';
+export 'package:crossvault_platform_interface/src/options/web_options.dart';
 export 'package:crossvault_platform_interface/src/options/windows_options.dart';
 export 'package:crossvault_platform_interface/src/options/windows_persist.dart';

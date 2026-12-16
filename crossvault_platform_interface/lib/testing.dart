@@ -103,6 +103,9 @@ class FakeCrossvaultPlatform extends CrossvaultPlatform {
     if (options is WindowsOptions) {
       return 'windows:${options.prefix}';
     }
+    if (options is WebOptions) {
+      return 'web:${options.prefix}';
+    }
     return 'default';
   }
 

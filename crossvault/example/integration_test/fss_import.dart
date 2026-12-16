@@ -39,9 +39,10 @@ const Map<String, String> _values = {
 };
 
 CrossvaultConfig _target() => CrossvaultConfig(
-      ios: const IOSOptions(service: 'crossvault.it.fss'),
+      ios: const IOSOptions(
+          service: 'io.alexmelnyk.crossvault.integration_test.fss'),
       macos: MacOSOptions(
-        service: 'crossvault.it.fss',
+        service: 'io.alexmelnyk.crossvault.integration_test.fss',
         useDataProtectionKeychain: !_fileKeychain,
       ),
       android: AndroidOptions(sharedPreferencesName: 'crossvault_it_fss'),

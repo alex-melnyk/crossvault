@@ -33,8 +33,17 @@ const accessibleRaw = {
   'afterFirstUnlockThisDeviceOnly': 'cku',
 };
 
-const service = 'crossvault.it.darwin';
+/// The service of the items these tests write. Unique, so that a test run
+/// on a developer Mac never touches the items of real apps in the login
+/// keychain.
+const service = 'io.alexmelnyk.crossvault.integration_test';
+
+/// flutter_secure_storage's service, shared with real apps on a developer
+/// Mac. Tests that use it work only on [fssKey] and never call deleteAll
+/// there: another app's item in the file keychain fails it with
+/// errSecInvalidOwnerEdit (-25244).
 const fssService = 'flutter_secure_storage_service';
+const fssKey = 'io.alexmelnyk.crossvault.integration_test.fss';
 
 /// A keychain call that never returns fails its test instead of the run.
 const perTest = Timeout(Duration(seconds: 90));
@@ -104,7 +113,7 @@ void darwinKeychainTests() {
     if (!isDarwin) return;
     Crossvault.reset();
     await vault.deleteAll(config: config());
-    await vault.deleteAll(config: config(svc: fssService));
+    await vault.deleteValue(fssKey, config: config(svc: fssService));
     debugPrint('crossvault-it: darwin setUp done');
   });
 
@@ -147,20 +156,28 @@ void darwinKeychainTests() {
     // flutter_secure_storage: generic password, service
     // flutter_secure_storage_service, account = key, UTF-8 data,
     // kSecAttrAccessibleWhenUnlocked by default.
-    await addRaw('fss.token', 'from fss 🔐', svc: fssService);
+    // The service may hold other apps' items, so readAll is checked with
+    // a prefix that only this test uses.
+    await addRaw(fssKey, 'from fss 🔐', svc: fssService);
 
     final fss = config(svc: fssService);
-    expect(await vault.existsKey('fss.token', config: fss), isTrue);
-    expect(await vault.getValue('fss.token', config: fss), 'from fss 🔐');
-    expect(await vault.readAll(config: fss), {'fss.token': 'from fss 🔐'});
-    expect(await vault.getValue('fss.token', config: config()), isNull);
+    expect(await vault.existsKey(fssKey, config: fss), isTrue);
+    expect(await vault.getValue(fssKey, config: fss), 'from fss 🔐');
+    expect(
+      await vault.readAll(prefix: fssKey, config: fss),
+      {fssKey: 'from fss 🔐'},
+    );
+    expect(await vault.getValue(fssKey, config: config()), isNull);
 
     // A write through crossvault replaces it with the configured class.
-    await vault.setValue('fss.token', 'new', config: fss);
-    expect(await vault.getValue('fss.token', config: fss), 'new');
-    final items = await attributes('fss.token', svc: fssService);
+    await vault.setValue(fssKey, 'new', config: fss);
+    expect(await vault.getValue(fssKey, config: fss), 'new');
+    final items = await attributes(fssKey, svc: fssService);
     expect(items, hasLength(1));
     if (dataProtection) expect(items.single['accessible'], 'cku');
+
+    await vault.deleteValue(fssKey, config: fss);
+    expect(await attributes(fssKey, svc: fssService), isEmpty);
   }, timeout: perTest);
 
   testWidgets('a synchronizable item is found and overwritten', (tester) async {
@@ -223,5 +240,39 @@ void darwinKeychainTests() {
     // deleteValue removes the file keychain copy too.
     await vault.deleteValue('legacy3', config: config());
     expect(await attributes('legacy3', file: true), isEmpty);
+  }, timeout: perTest);
+
+  // Regression: 2.0.0 deleted the migrated copy together with the 1.x item,
+  // so the value was lost after the first read.
+  testWidgets(
+      'macOS: a migrated 1.x item is kept in the data-protection '
+      'keychain', (tester) async {
+    // Needs the data-protection keychain, so a signed build; CI skips it.
+    if (kIsWeb || !Platform.isMacOS || fileKeychain) return;
+    await addRaw('keep', 'from 1.x', accessible: 'ck', file: true);
+    expect(await attributes('keep', file: true), hasLength(1));
+    expect(await attributes('keep', file: false), isEmpty);
+
+    expect(await vault.getValue('keep', config: config()), 'from 1.x');
+    expect(await attributes('keep', file: false), hasLength(1),
+        reason: 'the copy is in the data-protection keychain');
+    expect(await attributes('keep', file: true), isEmpty,
+        reason: 'the 1.x item is gone from the file keychain');
+
+    // A second read, also from a fresh plugin state, still finds it.
+    expect(await vault.getValue('keep', config: config()), 'from 1.x');
+    Crossvault.reset();
+    expect(await vault.getValue('keep', config: config()), 'from 1.x');
+    expect(await vault.existsKey('keep', config: config()), isTrue);
+
+    // The same through readAll.
+    await addRaw('keep2', 'also 1.x', accessible: 'ck', file: true);
+    expect(await vault.readAll(prefix: 'keep', config: config()), {
+      'keep': 'from 1.x',
+      'keep2': 'also 1.x',
+    });
+    expect(await attributes('keep2', file: false), hasLength(1));
+    expect(await attributes('keep2', file: true), isEmpty);
+    expect(await vault.getValue('keep2', config: config()), 'also 1.x');
   }, timeout: perTest);
 }

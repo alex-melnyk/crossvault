@@ -370,10 +370,16 @@ struct KeychainStore {
     if let group = options.accessGroup {
       query[kSecAttrAccessGroup as String] = group
     }
-    let fileKeychain = keychain == .legacyFile || mainIsFileKeychain
-    if !fileKeychain {
+    if isFileKeychain(keychain) {
       // The file keychain has no synchronizable items; adding the attribute
       // there would route the query to the data-protection keychain.
+      // Without kSecUseDataProtectionKeychain a query is not limited to the
+      // file keychain: SecItemDelete can also remove matching
+      // data-protection items. Say false explicitly.
+      #if os(macOS)
+        query[kSecUseDataProtectionKeychain as String] = false
+      #endif
+    } else {
       switch sync {
       case .any: query[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
       case .exactly(let value): query[kSecAttrSynchronizable as String] = value
@@ -386,6 +392,16 @@ struct KeychainStore {
       }
     }
     return query
+  }
+
+  /// Whether a query for `keychain` goes to the macOS file keychain. Never
+  /// true on iOS, which has only one keychain.
+  func isFileKeychain(_ keychain: Keychain) -> Bool {
+    #if os(macOS)
+      return keychain == .legacyFile || mainIsFileKeychain
+    #else
+      return false
+    #endif
   }
 
   // MARK: Operations
@@ -646,30 +662,102 @@ struct KeychainStore {
     return found
   }
 
-  private func deleteItems(_ query: [String: Any], _ operation: String) throws {
-    // SecItemDelete removes every match in one call, except in the macOS
-    // file keychain, which may remove only one. Repeat only there, with a cap
-    // against a keychain that keeps reporting success.
-    let attempts = Self.isFileKeychainQuery(query) ? 10_000 : 1
-    for _ in 0..<attempts {
-      let status = SecItemDelete(query as CFDictionary)
-      switch status {
-      case errSecSuccess: continue
-      case errSecItemNotFound: return
-      default: throw CrossvaultError.keychain(status, operation)
+  /// Deletes every item a query built by `query(account:in:sync:)` matches.
+  /// Internal, not private, for the Swift tests.
+  func deleteItems(_ query: [String: Any], _ operation: String) throws {
+    #if os(macOS)
+      if Self.isFileKeychainQuery(query) {
+        try deleteFileKeychainItems(query, operation)
+        return
       }
+    #endif
+    let status = SecItemDelete(query as CFDictionary)
+    guard status == errSecSuccess || status == errSecItemNotFound else {
+      throw CrossvaultError.keychain(status, operation)
     }
   }
 
-  /// Whether a query built by `query(account:in:sync:)` goes to the macOS
-  /// file keychain.
-  private static func isFileKeychainQuery(_ query: [String: Any]) -> Bool {
-    #if os(macOS)
-      return query[kSecUseDataProtectionKeychain as String] == nil
-    #else
-      return false
-    #endif
-  }
+  #if os(macOS)
+    /// Whether a query built by `query(account:in:sync:)` goes to the macOS
+    /// file keychain.
+    static func isFileKeychainQuery(_ query: [String: Any]) -> Bool {
+      return (query[kSecUseDataProtectionKeychain as String] as? Bool) == false
+    }
+
+    /// Persistent references of the items a query matches.
+    func persistentRefs(_ query: [String: Any], _ operation: String) throws -> [Data] {
+      var q = query
+      q[kSecReturnPersistentRef as String] = true
+      q[kSecMatchLimit as String] = kSecMatchLimitAll
+      var result: AnyObject?
+      let status = SecItemCopyMatching(q as CFDictionary, &result)
+      switch status {
+      case errSecSuccess:
+        if let refs = result as? [Data] { return refs }
+        if let ref = result as? Data { return [ref] }
+        return []
+      case errSecItemNotFound:
+        return []
+      default:
+        throw CrossvaultError.keychain(status, operation)
+      }
+    }
+
+    /// References of the data-protection items with the attributes of a
+    /// file-keychain query. A file-keychain delete never removes them.
+    /// Empty when the app cannot use the data-protection keychain (an
+    /// unsigned build): it then cannot delete items there either.
+    func dataProtectionRefs(like fileQuery: [String: Any], _ operation: String) throws
+      -> Set<Data>
+    {
+      var q = fileQuery
+      q[kSecUseDataProtectionKeychain as String] = true
+      q[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
+      // Protected items are listed too, never unlocked: no prompt.
+      q[kSecUseAuthenticationContext as String] = Authentication.silentContext()
+      do {
+        return Set(try persistentRefs(q, operation))
+      } catch let error as CrossvaultError
+        where error.status == errSecMissingEntitlement || error.status == errSecNotAvailable
+      {
+        return []
+      }
+    }
+
+    /// Deletes the file-keychain items a query matches one at a time, by
+    /// persistent reference.
+    ///
+    /// SecItemDelete with attributes is not reliable here: through the
+    /// file-keychain shim it can also remove data-protection items with the
+    /// same service and account (2.0.0 lost migrated values that way), and
+    /// it may remove only one match per call. A persistent reference names
+    /// one item in one keychain. References that a data-protection lookup
+    /// also returns are skipped. With `only`, nothing outside that list is
+    /// deleted.
+    func deleteFileKeychainItems(
+      _ query: [String: Any], _ operation: String, only allowed: [Data]? = nil
+    ) throws {
+      let keep = try dataProtectionRefs(like: query, operation)
+      // Look again after each pass in case an item was not removed; the cap
+      // guards against a keychain that keeps reporting success.
+      for _ in 0..<3 {
+        var refs = try persistentRefs(query, operation).filter { !keep.contains($0) }
+        if let allowed = allowed { refs = refs.filter { allowed.contains($0) } }
+        if refs.isEmpty { return }
+        for ref in refs {
+          let byRef: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecValuePersistentRef as String: ref,
+            kSecUseDataProtectionKeychain as String: false,
+          ]
+          let status = SecItemDelete(byRef as CFDictionary)
+          guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw CrossvaultError.keychain(status, operation)
+          }
+        }
+      }
+    }
+  #endif
 
   /// Creates or replaces the item, so that afterwards exactly one item with
   /// the configured accessibility and sync flag holds `data`.
@@ -724,19 +812,45 @@ struct KeychainStore {
   }
 
   /// Moves an item from the macOS file keychain into the data-protection
-  /// keychain: write, read back and compare, then delete the old item. A
-  /// failed copy leaves the old item in place and throws.
+  /// keychain: list the old item, write the copy, read it back and compare,
+  /// then delete only the listed file-keychain item, and check the copy is
+  /// still there. A failed copy leaves the old item in place and throws.
+  /// Only reached on macOS: `migrateFromFileKeychain` is always false on iOS.
   private func migrate(_ key: String, data: Data) throws {
-    try write(key, data: data)
+    #if os(macOS)
+      let legacyQuery = query(account: key, in: .legacyFile)
+      // Listed before the copy exists, so the list cannot contain the copy.
+      // If the list cannot be read, nothing is deleted.
+      let legacyRefs = (try? persistentRefs(legacyQuery, "migrate")) ?? []
+
+      try write(key, data: data)
+      try checkCopy(key, data)
+
+      // The value is safe in the data-protection keychain now. If the old
+      // item cannot be deleted, it is retried by the next delete.
+      if !legacyRefs.isEmpty {
+        try? deleteFileKeychainItems(legacyQuery, "migrate", only: legacyRefs)
+      }
+
+      // The copy must outlive the delete. If it did not, write it again
+      // from the value read before.
+      if (try? copyData(key, in: .main)) != data {
+        try write(key, data: data)
+        try checkCopy(key, data)
+      }
+    #else
+      throw CrossvaultError(
+        code: .unsupported, message: "iOS has no file keychain to migrate from.")
+    #endif
+  }
+
+  private func checkCopy(_ key: String, _ data: Data) throws {
     guard try copyData(key, in: .main) == data else {
       throw CrossvaultError(
         code: .dataCorrupted,
         message: "Moving '\(key)' from the file keychain failed: the copy does not match.",
         nativeType: "KeychainMigration")
     }
-    // The value is safe in the data-protection keychain now. If the old
-    // item cannot be deleted, it is retried by the next delete.
-    try? deleteItems(query(account: key, in: .legacyFile), "migrate")
   }
 }
 

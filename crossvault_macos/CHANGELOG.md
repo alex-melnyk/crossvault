@@ -13,6 +13,18 @@
   Secure Enclave items (`useSecureEnclave`) are reported as unsupported.
 * Requires crossvault_platform_interface 2.2.0.
 
+## 2.0.1
+
+* Fixes data loss when migrating 1.x items from the file keychain on macOS:
+  the migrated copy could be deleted with the legacy one. Every
+  file-keychain query now sets `kSecUseDataProtectionKeychain: false`;
+  file-keychain items are deleted one by one by persistent reference, never
+  one the data-protection keychain also returns; the migration deletes only
+  the 1.x item it found before writing the copy, and checks the copy is
+  still there afterwards.
+* With `useDataProtectionKeychain: false`, deletes no longer reach
+  data-protection items of the same service.
+
 ## 2.0.0
 
 * **Breaking:** requires crossvault_platform_interface 2.0.0; the Dart class

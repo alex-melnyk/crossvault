@@ -1,3 +1,28 @@
+## 2.2.0
+
+* Values that need the user to authenticate (#20).
+  `CrossvaultConfig.requireAuthentication` (or the same field on any
+  platform's options) takes `CrossvaultAuthentication.none` (default),
+  `biometricOrDeviceCredential` or `biometricOnly`; `setValue` binds the
+  value to it. `getValue` and `readAll` then show Face ID / Touch ID /
+  passcode on iOS and macOS, BiometricPrompt on Android and Windows Hello on
+  Windows. Linux and web throw `unsupported`.
+* `AuthenticationPrompt` (title, subtitle, reason, cancel label) sets the
+  prompt text, at start-up or per call.
+* `Crossvault.authenticationAvailability()` returns
+  `AuthenticationAvailability.none`, `deviceCredential` or `biometric`
+  without prompting.
+* Error codes: `authFailed` (cancelled or failed prompt),
+  `keystoreUnavailable` (no screen lock, biometrics or Windows Hello set
+  up), `keyInvalidated` (biometrics or Windows Hello changed).
+* A store mixes protected and plain values; `existsKey`, `deleteValue`
+  and `deleteAll` never prompt, and `readAll` prompts at most once per
+  protection level. See the README, "Require authentication".
+* Android apps that use it need `FlutterFragmentActivity`; iOS apps need
+  `NSFaceIDUsageDescription`.
+* Requires crossvault_platform_interface 2.2.0 and the 2.2.0 platform
+  packages.
+
 ## 2.1.0
 
 * Web support through the new endorsed package `crossvault_web`:

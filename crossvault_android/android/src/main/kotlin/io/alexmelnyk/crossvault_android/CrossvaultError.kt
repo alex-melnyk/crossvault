@@ -15,11 +15,13 @@ import javax.crypto.IllegalBlockSizeException
  * `CrossvaultErrorCode` in crossvault_platform_interface.
  */
 internal object ErrorCode {
+    const val AUTH_FAILED = "authFailed"
     const val KEYSTORE_UNAVAILABLE = "keystoreUnavailable"
     const val KEY_INVALIDATED = "keyInvalidated"
     const val DATA_CORRUPTED = "dataCorrupted"
     const val STORAGE_FULL = "storageFull"
     const val INVALID_ARGUMENT = "invalidArgument"
+    const val UNSUPPORTED = "unsupported"
     const val UNKNOWN = "unknown"
 }
 
@@ -32,6 +34,10 @@ internal object DetailKey {
 
 /**
  * A failure reported to Dart as `result.error(code, message, details)`.
+ *
+ * [levels]: for `keyInvalidated` / `dataCorrupted` of protected values only,
+ * the protection levels affected; `resetOnError` then wipes those levels
+ * instead of the whole store. Empty for everything else.
  */
 internal class CrossvaultError(
     val code: String,
@@ -40,6 +46,7 @@ internal class CrossvaultError(
     val unreadableKeys: List<String>? = null,
     val storeReset: Boolean = false,
     cause: Throwable? = null,
+    val levels: Set<AuthLevel> = emptySet(),
 ) : Exception(message, cause) {
 
     /** Whether the store can never be read again, so `resetOnError` applies. */
@@ -48,11 +55,27 @@ internal class CrossvaultError(
 
     fun withStoreReset(): CrossvaultError = CrossvaultError(
         code = code,
-        message = "$message The store was wiped because resetOnError is true.",
+        message = if (levels.isEmpty()) {
+            "$message The store was wiped because resetOnError is true."
+        } else {
+            "$message The protected values of this level were wiped because resetOnError is true."
+        },
         nativeType = nativeType,
         unreadableKeys = unreadableKeys,
         storeReset = true,
         cause = cause,
+        levels = levels,
+    )
+
+    /** This error, scoped to the protected values of [levels]. */
+    fun forLevels(levels: Set<AuthLevel>): CrossvaultError = CrossvaultError(
+        code = code,
+        message = message ?: code,
+        nativeType = nativeType,
+        unreadableKeys = unreadableKeys,
+        storeReset = storeReset,
+        cause = cause,
+        levels = levels,
     )
 
     fun details(): Map<String, Any>? {
@@ -80,6 +103,8 @@ internal object ErrorMapper {
     private const val KEY_PERMANENTLY_INVALIDATED =
         "android.security.keystore.KeyPermanentlyInvalidatedException"
     private const val ANDROID_KEYSTORE_EXCEPTION = "android.security.KeyStoreException"
+    private const val USER_NOT_AUTHENTICATED =
+        "android.security.keystore.UserNotAuthenticatedException"
     private const val STRONGBOX_UNAVAILABLE =
         "android.security.keystore.StrongBoxUnavailableException"
 
@@ -95,6 +120,14 @@ internal object ErrorMapper {
             return CrossvaultError(
                 ErrorCode.KEY_INVALIDATED,
                 "$context: the Keystore key was permanently invalidated.",
+                nativeType = it.javaClass.name,
+                cause = error,
+            )
+        }
+        chain.firstOrNull { it.javaClass.name == USER_NOT_AUTHENTICATED }?.let {
+            return CrossvaultError(
+                ErrorCode.AUTH_FAILED,
+                "$context: the Keystore key needs user authentication first.",
                 nativeType = it.javaClass.name,
                 cause = error,
             )

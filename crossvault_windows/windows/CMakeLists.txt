@@ -20,19 +20,23 @@ set(PLUGIN_NAME "crossvault_windows_plugin")
 list(APPEND PLUGIN_SOURCES
   "crossvault_windows_plugin.cpp"
   "crossvault_windows_plugin.h"
+  "hello_windows.cpp"
+  "hello_windows.h"
   "vault.cpp"
   "vault.h"
   "vault_credential_store.cpp"
   "vault_file_store.cpp"
+  "vault_hello.cpp"
   "vault_internal.h"
   "vault_tpm.cpp"
   "vault_util.cpp"
 )
 
 # Windows libraries: Credential Manager (advapi32), DPAPI (crypt32), CNG
-# (bcrypt, ncrypt), known folders (shell32, ole32), version resource.
+# (bcrypt, ncrypt), known folders (shell32, ole32), version resource,
+# Windows Hello through C++/WinRT (windowsapp).
 set(CROSSVAULT_SYSTEM_LIBRARIES
-  advapi32 bcrypt crypt32 ncrypt ole32 shell32 version)
+  advapi32 bcrypt crypt32 ncrypt ole32 shell32 version windowsapp)
 
 # Define the plugin library target. Its name must not be changed (see comment
 # on PLUGIN_NAME above).
@@ -46,6 +50,9 @@ add_library(${PLUGIN_NAME} SHARED
 # application-level CMakeLists.txt. This can be removed for plugins that want
 # full control over build settings.
 apply_standard_settings(${PLUGIN_NAME})
+# C++/WinRT (Windows Hello) needs C++20: in C++17 it includes
+# <experimental/coroutine>, which current MSVC rejects.
+target_compile_features(${PLUGIN_NAME} PRIVATE cxx_std_20)
 
 # Symbols are hidden by default to reduce the chance of accidental conflicts
 # between plugins. This should not be removed; any symbols that should be
@@ -99,8 +106,10 @@ add_executable(${TEST_RUNNER}
   ${PLUGIN_SOURCES}
 )
 apply_standard_settings(${TEST_RUNNER})
-# The tests hold u8"" literals; read the sources as UTF-8 on any code page.
-target_compile_options(${TEST_RUNNER} PRIVATE /utf-8)
+target_compile_features(${TEST_RUNNER} PRIVATE cxx_std_20)
+# The tests hold u8"" literals; read the sources as UTF-8 on any code page,
+# and keep u8"" a char string in C++20.
+target_compile_options(${TEST_RUNNER} PRIVATE /utf-8 /Zc:char8_t-)
 # The 1.x plugin (test/legacy_v1, verbatim) writes items exactly as 1.x did.
 set_source_files_properties(test/legacy_v1_plugin.cpp PROPERTIES
   COMPILE_OPTIONS "/W0;/WX-")

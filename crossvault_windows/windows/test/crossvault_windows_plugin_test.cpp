@@ -20,7 +20,9 @@
 #include <atomic>
 #include <chrono>
 #include <fstream>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -631,6 +633,221 @@ TEST_F(VaultTest, TpmProtectsLargeValuesPerStore) {
   EXPECT_EQ(GetValue(b, "big"), "b");  // the other store has its own key
 }
 
+// ---- Windows Hello (requireAuthentication) ---------------------------------
+
+// Stands in for Windows Hello: one software secret per key name.
+class FakeHello : public HelloProvider {
+ public:
+  HelloSecret Unlock(const std::wstring& name, const std::string& challenge,
+                     bool create) override {
+    ++unlocks;
+    last_name = name;
+    last_challenge = challenge;
+    if (error) throw *error;
+    auto it = keys.find(name);
+    if (it == keys.end()) {
+      if (!create) {
+        throw internal::MakeError(error_code::kKeyInvalidated, "no Hello key");
+      }
+      ++created;
+      it = keys.emplace(name, "public-key-" + std::to_string(created)).first;
+    }
+    return DeriveHelloSecret(it->second, "signature-of-" + challenge);
+  }
+
+  // Windows Hello was reset: the next write makes a new key.
+  void Reset() { keys.clear(); }
+
+  int unlocks = 0;
+  int created = 0;
+  std::wstring last_name;
+  std::string last_challenge;
+  std::optional<VaultError> error;
+  std::map<std::wstring, std::string> keys;
+};
+
+VaultError AuthError(const char* code) {
+  return internal::MakeError(code, "fake");
+}
+
+std::string DecryptedEnvelope(const StoreOptions& o, const std::wstring& path) {
+  const std::string blob = ReadFileBytes(path);
+  DATA_BLOB in{static_cast<DWORD>(blob.size()),
+               reinterpret_cast<BYTE*>(const_cast<char*>(blob.data()))};
+  const std::string entropy = StoreEntropy(o);
+  DATA_BLOB salt{static_cast<DWORD>(entropy.size()),
+                 reinterpret_cast<BYTE*>(const_cast<char*>(entropy.data()))};
+  DATA_BLOB out{};
+  if (!CryptUnprotectData(&in, nullptr, &salt, nullptr, nullptr,
+                          CRYPTPROTECT_UI_FORBIDDEN, &out)) {
+    return "";
+  }
+  const std::string plain(reinterpret_cast<char*>(out.pbData), out.cbData);
+  LocalFree(out.pbData);
+  return plain;
+}
+
+TEST_F(VaultTest, ProtectedValuesUnlockOncePerCall) {
+  FakeHello hello;
+  StoreOptions o = Options();
+  o.hello = &hello;
+  StoreOptions protect = o;
+  protect.require_authentication = true;
+
+  SetValue(protect, "token", "secret");
+  EXPECT_EQ(hello.unlocks, 1);
+  EXPECT_EQ(hello.created, 1);
+  EXPECT_EQ(hello.last_name, HelloKeyName(o));
+  EXPECT_EQ(HelloKeyName(o), TpmKeyName(o));
+  EXPECT_EQ(hello.last_challenge, "crossvault-hello-v1:" + name_space_);
+
+  // existsKey and deleteValue never unlock; reads unlock once.
+  EXPECT_TRUE(ExistsKey(o, "token"));
+  EXPECT_EQ(hello.unlocks, 1);
+  EXPECT_EQ(GetValue(o, "token"), "secret");
+  EXPECT_EQ(hello.unlocks, 2);
+
+  SetValue(protect, "token2", "");
+  SetValue(o, "plain", "p");
+  EXPECT_EQ(hello.unlocks, 3);
+  const auto all = ReadAll(o, std::nullopt);
+  EXPECT_EQ(hello.unlocks, 4);
+  EXPECT_EQ(all, (std::map<std::string, std::string>{
+                     {"plain", "p"}, {"token", "secret"}, {"token2", ""}}));
+  EXPECT_EQ(ReadAll(o, std::string("pl")).size(), 1u);
+  EXPECT_EQ(hello.unlocks, 4);
+
+  // The envelope says Hello, and the value is not in clear text.
+  const std::string plain = DecryptedEnvelope(o, ItemPath(o, "token"));
+  ASSERT_GT(plain.size(), 6u);
+  EXPECT_EQ(plain[5], '\x02');
+  EXPECT_EQ(plain.find("secret"), std::string::npos);
+
+  // A plain write replaces a protected value with a plain one.
+  SetValue(o, "token", "now plain");
+  EXPECT_EQ(DecryptedEnvelope(o, ItemPath(o, "token"))[5], '\x00');
+  DeleteValue(o, "token2");
+  DeleteAll(o, std::nullopt);
+  EXPECT_EQ(hello.unlocks, 4);  // none of these unlock
+}
+
+TEST_F(VaultTest, ProtectedValuesFailClosed) {
+  FakeHello hello;
+  StoreOptions o = Options();
+  StoreOptions protect = o;
+  protect.require_authentication = true;
+
+  // No Hello at all: nothing is written.
+  EXPECT_EQ(Catch([&] { SetValue(protect, "k", "v"); }).code,
+            error_code::kKeystoreUnavailable);
+  EXPECT_FALSE(ExistsKey(o, "k"));
+
+  o.hello = &hello;
+  protect.hello = &hello;
+  hello.error = AuthError(error_code::kKeystoreUnavailable);
+  EXPECT_EQ(Catch([&] { SetValue(protect, "k", "v"); }).code,
+            error_code::kKeystoreUnavailable);
+  EXPECT_FALSE(ExistsKey(o, "k"));
+  hello.error.reset();
+
+  SetValue(protect, "k", "v");
+  SetValue(o, "plain", "p");
+
+  // Cancelled: the whole call fails, the data stays.
+  hello.error = AuthError(error_code::kAuthFailed);
+  EXPECT_EQ(Catch([&] { GetValue(o, "k"); }).code, error_code::kAuthFailed);
+  EXPECT_EQ(Catch([&] { ReadAll(o, std::nullopt); }).code,
+            error_code::kAuthFailed);
+  EXPECT_EQ(Catch([&] { SetValue(protect, "k", "w"); }).code,
+            error_code::kAuthFailed);
+  EXPECT_EQ(GetValue(o, "plain"), "p");
+  hello.error.reset();
+  EXPECT_EQ(GetValue(o, "k"), "v");
+
+  // A reader without Hello cannot open a protected value.
+  StoreOptions no_hello = Options();
+  EXPECT_EQ(Catch([&] { GetValue(no_hello, "k"); }).code,
+            error_code::kKeystoreUnavailable);
+
+  // The platform thread's provider defers to a worker.
+  hello.error = AuthError(error_code::kNeedsHello);
+  EXPECT_EQ(Catch([&] { ReadAll(o, std::nullopt); }).code,
+            error_code::kNeedsHello);
+  hello.error.reset();
+
+  // The Credential Manager backend has no protected values.
+  StoreOptions credentials = protect;
+  credentials.backend = Backend::kCredentialManager;
+  EXPECT_EQ(Catch([&] { SetValue(credentials, "k", "v"); }).code,
+            error_code::kInvalidArgument);
+}
+
+TEST_F(VaultTest, HelloResetInvalidatesProtectedValues) {
+  FakeHello hello;
+  StoreOptions o = Options();
+  o.hello = &hello;
+  StoreOptions protect = o;
+  protect.require_authentication = true;
+  SetValue(protect, "a", "1");
+  SetValue(protect, "b", "2");
+  SetValue(o, "plain", "p");
+
+  hello.Reset();
+  EXPECT_EQ(Catch([&] { GetValue(o, "a"); }).code, error_code::kKeyInvalidated);
+  const VaultError all = Catch([&] { ReadAll(o, std::nullopt); });
+  EXPECT_EQ(all.code, error_code::kKeyInvalidated);
+  std::vector<std::string> unreadable = all.unreadable_keys;
+  std::sort(unreadable.begin(), unreadable.end());
+  EXPECT_EQ(unreadable, (std::vector<std::string>{"a", "b"}));
+  const int unlocks = hello.unlocks;
+  ReadAll(o, std::string("pl"));  // no protected value: no unlock
+  EXPECT_EQ(hello.unlocks, unlocks);
+
+  // A write makes a new key; values of the old one stay invalidated.
+  SetValue(protect, "c", "3");
+  EXPECT_EQ(hello.created, 2);
+  EXPECT_EQ(GetValue(o, "c"), "3");
+  EXPECT_EQ(Catch([&] { GetValue(o, "a"); }).code, error_code::kKeyInvalidated);
+  DeleteValue(o, "a");
+  DeleteValue(o, "b");
+  EXPECT_EQ(ReadAll(o, std::nullopt).size(), 2u);
+
+  // Tampering is still dataCorrupted.
+  {
+    internal::FileStore files(StoreDirectory(o), StoreEntropy(o));
+    internal::Envelope envelope = *files.Read("c");
+    envelope.payload.back() ^= 0x01;
+    files.Write(envelope);
+  }
+  EXPECT_EQ(Catch([&] { GetValue(o, "c"); }).code, error_code::kDataCorrupted);
+}
+
+TEST_F(VaultTest, HelloAndTpmCombine) {
+  if (!IsTpmAvailable()) GTEST_SKIP() << "No TPM on this machine.";
+  FakeHello hello;
+  StoreOptions o = Options();
+  o.hello = &hello;
+  o.use_tpm = true;
+  tpm_keys_.push_back(TpmKeyName(o));
+  StoreOptions protect = o;
+  protect.require_authentication = true;
+  SetValue(protect, "k", "both");
+  EXPECT_EQ(DecryptedEnvelope(o, ItemPath(o, "k"))[5], '\x03');
+  EXPECT_EQ(GetValue(o, "k"), "both");
+}
+
+TEST(HelloSecretTest, DerivesFromKeyAndSignature) {
+  const HelloSecret a = DeriveHelloSecret("public", "signature");
+  EXPECT_EQ(a.key_id.size(), 8u);
+  EXPECT_EQ(a.aes_key.size(), 32u);
+  EXPECT_EQ(a.key_id, internal::Sha256("public").substr(0, 8));
+  EXPECT_EQ(a.aes_key, internal::Sha256("crossvault-hello-v1signature"));
+  EXPECT_NE(DeriveHelloSecret("public", "other").aes_key, a.aes_key);
+  EXPECT_NE(DeriveHelloSecret("other", "signature").key_id, a.key_id);
+  EXPECT_EQ(Catch([&] { internal::HelloKeyIdOf("short"); }).code,
+            error_code::kDataCorrupted);
+}
+
 // ---- Method channel --------------------------------------------------------
 
 struct ChannelResult {
@@ -737,6 +954,65 @@ TEST_F(VaultTest, ChannelUsesTheContractKeys) {
   EXPECT_EQ(std::get<std::string>(details.at(EncodableValue("nativeType"))), "Win32");
 
   EXPECT_TRUE(Invoke("unknownMethod", args({})).not_implemented);
+}
+
+TEST_F(VaultTest, ChannelAuthenticationArguments) {
+  const std::string dir = internal::WideToUtf8(root_);
+  auto args = [&](const char* level) {
+    return EncodableMap{
+        {EncodableValue("namespace"), EncodableValue(name_space_)},
+        {EncodableValue("storageDirectory"), EncodableValue(dir)},
+        {EncodableValue("key"), EncodableValue("k")},
+        {EncodableValue("value"), EncodableValue("v")},
+        {EncodableValue("requireAuthentication"), EncodableValue(level)},
+        {EncodableValue("promptReason"), EncodableValue("Unlock")},
+    };
+  };
+  // Windows Hello cannot insist on biometrics.
+  EXPECT_EQ(Invoke("setValue", args("biometricOnly")).code, "unsupported");
+  EXPECT_EQ(Invoke("setValue", args("faceId")).code, "invalidArgument");
+  // Reads ignore the argument; plain values never need Hello.
+  EXPECT_TRUE(Invoke("setValue", args("none")).ok);
+  ChannelResult got = Invoke("getValue", args("biometricOnly"));
+  EXPECT_EQ(std::get<std::string>(got.value), "v");
+}
+
+TEST(PluginTest, AvailabilityAnswersOnThePlatformThread) {
+  ChannelResult out;
+  bool answered = false;
+  CrossvaultWindowsPlugin plugin;
+  const DWORD thread = GetCurrentThreadId();
+  DWORD answered_on = 0;
+  plugin.HandleMethodCall(
+      flutter::MethodCall<EncodableValue>(
+          "authenticationAvailability",
+          std::make_unique<EncodableValue>(EncodableMap{})),
+      std::make_unique<flutter::MethodResultFunctions<EncodableValue>>(
+          [&](const EncodableValue* value) {
+            answered = true;
+            answered_on = GetCurrentThreadId();
+            if (value) out.value = *value;
+          },
+          [&](const std::string& code, const std::string&,
+              const EncodableValue*) {
+            answered = true;
+            out.code = code;
+          },
+          nullptr));
+  const ULONGLONG deadline = GetTickCount64() + 30000;
+  MSG message;
+  while (!answered && GetTickCount64() < deadline) {
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+      TranslateMessage(&message);
+      DispatchMessageW(&message);
+    }
+    Sleep(10);
+  }
+  ASSERT_TRUE(answered);
+  EXPECT_EQ(answered_on, thread);
+  const std::string availability = std::get<std::string>(out.value);
+  EXPECT_TRUE(availability == "none" || availability == "deviceCredential")
+      << availability;
 }
 
 }  // namespace

@@ -1,3 +1,18 @@
+## 2.2.0
+
+* `requireAuthentication` (#20): protected values are encrypted with a data
+  key per store and level, wrapped by an auth-bound Android Keystore key
+  and unlocked through BiometricPrompt with a `CryptoObject`. One prompt per
+  call and level; `existsKey`, `deleteValue` and `deleteAll` never prompt.
+  New file `<sharedPreferencesName>_v2_auth`; see STORAGE_LAYOUT.md.
+* The app's activity must be a `FragmentActivity`
+  (`FlutterFragmentActivity`); otherwise protected calls throw
+  `unsupported`.
+* `resetOnError` deletes only the invalidated level's values.
+* `authenticationAvailability` through `BiometricManager`.
+* Depends on androidx.biometric 1.1.0. Requires
+  crossvault_platform_interface 2.2.0.
+
 ## 2.0.0
 
 * **Breaking:** requires crossvault_platform_interface 2.0.0; the Dart class

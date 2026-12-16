@@ -23,8 +23,30 @@
 /// | [deleteValue] | [argKey] + options | `null`. Succeeds when the item does not exist. |
 /// | [readAll] | optional [argKeyPrefix] + options | `Map<String, String>` of every item in the store whose key starts with the prefix (all items when absent/null). If any item cannot be read, fail with `dataCorrupted` / `keyInvalidated` and list the keys in [detailUnreadableKeys]; never drop them silently. |
 /// | [deleteAll] | optional [argKeyPrefix] + options | `null`. Deletes every item in the store whose key starts with the prefix (all items of the store when absent/null). Never touches other stores (other service, access group, preferences file or namespace). |
+/// | [authenticationAvailability] | options | `String`: an `AuthenticationAvailability` name (`none`, `deviceCredential`, `biometric`). Never prompts. |
 ///
 /// Prefix matching is a case-sensitive `startsWith` on the key string.
+///
+/// ## Authentication
+///
+/// iOS, macOS, Android and Windows also receive [argRequireAuthentication]
+/// and the prompt texts ([argPromptTitle], [argPromptSubtitle],
+/// [argPromptReason], [argPromptCancel]) on every call.
+///
+/// * [setValue] binds the item to [argRequireAuthentication]
+///   (a `CrossvaultAuthentication` name); `none` writes a plain item and
+///   replaces a protected one. A requirement the device cannot meet fails
+///   with `keystoreUnavailable`; one the platform cannot meet fails with
+///   `unsupported`, never with a weaker item.
+/// * [getValue] and [readAll] show the system prompt for protected items
+///   (at most one prompt per call and protection level) and fail with
+///   `authFailed` on cancel or failure, `keyInvalidated` when enrollment
+///   changed. [readAll] returns protected and plain items together; a
+///   failed prompt fails the whole call.
+/// * [existsKey], [deleteValue], [deleteAll] and
+///   [authenticationAvailability] never prompt.
+/// * Which other calls prompt depends on the platform: see the platform
+///   READMEs.
 ///
 /// ## Options
 ///
@@ -77,6 +99,9 @@ abstract final class CrossvaultChannel {
 
   /// Method: delete every value, optionally filtered by key prefix.
   static const String deleteAll = 'deleteAll';
+
+  /// Method: which user authentication the device offers.
+  static const String authenticationAvailability = 'authenticationAvailability';
 
   // Common arguments.
 
@@ -160,6 +185,23 @@ abstract final class CrossvaultChannel {
   /// Argument (`String`): Secret Service collection, an alias (`default`,
   /// `session`) or a collection object path (`LinuxOptions.collection`).
   static const String argCollection = 'collection';
+
+  // Authentication arguments (iOS, macOS, Android, Windows).
+
+  /// Argument (`String`): `CrossvaultAuthentication` name for [setValue].
+  static const String argRequireAuthentication = 'requireAuthentication';
+
+  /// Argument (`String`): prompt title (`AuthenticationPrompt.title`).
+  static const String argPromptTitle = 'promptTitle';
+
+  /// Argument (`String?`): prompt subtitle.
+  static const String argPromptSubtitle = 'promptSubtitle';
+
+  /// Argument (`String`): prompt reason, the main text.
+  static const String argPromptReason = 'promptReason';
+
+  /// Argument (`String`): label of the prompt's cancel button.
+  static const String argPromptCancel = 'promptCancel';
 
   // Error details keys.
 

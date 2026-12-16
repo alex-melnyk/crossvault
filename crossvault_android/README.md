@@ -43,6 +43,44 @@ await Crossvault.init(
 );
 ```
 
+## Require authentication
+
+`requireAuthentication` (2.2.0) encrypts the value with a data key per
+store and level, wrapped by an Android Keystore key that needs user
+authentication for every use. The prompt is `BiometricPrompt` with a
+`CryptoObject`, so the key is unlocked by the authentication itself.
+Layout: [STORAGE_LAYOUT.md](../crossvault/STORAGE_LAYOUT.md).
+
+- **`MainActivity` must extend `FlutterFragmentActivity`.** BiometricPrompt
+  needs a `FragmentActivity`; with a plain `FlutterActivity` protected
+  calls throw `unsupported`. With no activity in the foreground they throw
+  `authFailed`.
+  ```kotlin
+  import io.flutter.embedding.android.FlutterFragmentActivity
+
+  class MainActivity : FlutterFragmentActivity()
+  ```
+  On Android 8.1 and lower, BiometricPrompt also needs an AppCompat theme
+  (`Theme.AppCompat...` as the parent of `LaunchTheme` and `NormalTheme`).
+- `biometricOrDeviceCredential`: strong biometrics or the screen lock on
+  Android 11+; strong biometrics only on Android 7–10, which cannot unlock
+  a Keystore key with the screen lock through BiometricPrompt.
+- `biometricOnly`: strong biometrics; enrolling a new one invalidates the
+  values (`keyInvalidated`).
+- Both `getValue`/`readAll` and protected `setValue` prompt (the key
+  encrypts too). `readAll` prompts at most once per level. `existsKey`,
+  `deleteValue` and `deleteAll` never prompt.
+- The prompt uses `AuthenticationPrompt.title`, `subtitle`, `reason`
+  (description) and `cancelLabel` (the negative button, shown when the
+  screen lock is not allowed).
+- No screen lock or no enrolled biometrics: `setValue` throws
+  `keystoreUnavailable` and stores nothing.
+- Not with `AndroidStorageBackend.encryptedSharedPreferences`
+  (`invalidArgument`).
+- `resetOnError: true` deletes only the invalidated level's values.
+- `authenticationAvailability()` uses `BiometricManager.canAuthenticate`
+  and never prompts.
+
 ## Errors
 
 Every failure is a `CrossvaultException`. `getValue` returns `null` and

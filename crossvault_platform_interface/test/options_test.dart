@@ -13,6 +13,14 @@ Matcher throwsInvalidArgument() => throwsA(
       ),
     );
 
+const defaultAuthArguments = {
+  'requireAuthentication': 'none',
+  'promptTitle': 'Authentication required',
+  'promptSubtitle': null,
+  'promptReason': 'Unlock your saved data.',
+  'promptCancel': 'Cancel',
+};
+
 void main() {
   group('IOSOptions', () {
     test('defaults and channel arguments', () {
@@ -22,6 +30,7 @@ void main() {
         'accessGroup': null,
         'accessibility': 'afterFirstUnlockThisDeviceOnly',
         'synchronizable': false,
+        ...defaultAuthArguments,
       });
       options.validate();
     });
@@ -38,6 +47,7 @@ void main() {
         'accessGroup': 'TEAM.group',
         'accessibility': 'whenUnlocked',
         'synchronizable': true,
+        ...defaultAuthArguments,
       });
     });
 
@@ -119,6 +129,7 @@ void main() {
         'synchronizable': false,
         'useDataProtectionKeychain': true,
         'migrateFromFileKeychain': true,
+        ...defaultAuthArguments,
       });
     });
 
@@ -163,6 +174,7 @@ void main() {
         'resetOnError': false,
         'backend': 'keystore',
         'migrateFromEncryptedSharedPreferences': true,
+        ...defaultAuthArguments,
       });
     });
 
@@ -203,6 +215,7 @@ void main() {
         'storageDirectory': null,
         'persist': 'localMachine',
         'useTPM': false,
+        ...defaultAuthArguments,
       });
     });
 

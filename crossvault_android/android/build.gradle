@@ -54,6 +54,9 @@ android {
         // the opt-in legacy backend), used by the `legacy` package only.
         implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
+        // BiometricPrompt with a CryptoObject for requireAuthentication.
+        implementation("androidx.biometric:biometric:1.1.0")
+
         testImplementation("org.jetbrains.kotlin:kotlin-test-junit5:$kotlin_version")
         testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
         testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")

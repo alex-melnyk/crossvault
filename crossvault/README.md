@@ -31,7 +31,7 @@ never lose a value without telling the app.
 
 ```yaml
 dependencies:
-  crossvault: ^2.1.0
+  crossvault: ^2.2.0
 ```
 
 ## Use
@@ -84,10 +84,10 @@ try {
 | Code | Meaning |
 |---|---|
 | `itemNotFound` | An operation that needs an existing item found none |
-| `authFailed` | User authentication failed or was cancelled |
+| `authFailed` | The user cancelled or failed the authentication prompt, or it could not be shown (app in the background); the value still exists |
 | `deviceLocked` | The device is locked; the value still exists |
-| `keystoreUnavailable` | The key store or secure hardware cannot be used right now |
-| `keyInvalidated` | The encryption key is gone; stored values cannot be decrypted |
+| `keystoreUnavailable` | The key store or secure hardware cannot be used right now, or `requireAuthentication` needs a screen lock, biometrics or Windows Hello that is not set up |
+| `keyInvalidated` | The encryption key is gone; stored values cannot be decrypted. For protected values: biometrics, the screen lock or Windows Hello changed |
 | `dataCorrupted` | A stored value cannot be decrypted or decoded |
 | `storageFull` | The disk or store is full |
 | `valueTooLarge` | The value is too large for the selected backend |
@@ -144,6 +144,76 @@ await vault.setValue(
 | `WebOptions.prefix` | `crossvault` | Store namespace: the IndexedDB database `crossvault:<prefix>` |
 | `LinuxOptions.prefix` | `null` (the application ID) | Store namespace |
 | `LinuxOptions.collection` | `default` | Secret Service collection: `default`, `session` or an object path |
+| `requireAuthentication` | `none` | On `CrossvaultConfig` or any platform's options; see [Require authentication](#require-authentication) |
+| `authenticationPrompt` | English defaults | Title, subtitle, reason and cancel label of the prompt |
+
+### Require authentication
+
+A value saved with `requireAuthentication` can be read only after the user
+passes Face ID, Touch ID, a fingerprint, the device passcode or Windows
+Hello. The protection is fixed when the value is written:
+
+```dart
+final availability = await vault.authenticationAvailability();
+if (availability.supports(CrossvaultAuthentication.biometricOrDeviceCredential)) {
+  await vault.setValue(
+    'db_passphrase',
+    passphrase,
+    config: const CrossvaultConfig(
+      requireAuthentication: CrossvaultAuthentication.biometricOrDeviceCredential,
+      authenticationPrompt: AuthenticationPrompt(
+        title: 'Unlock your notes',
+        reason: 'Your notes are encrypted on this device.',
+      ),
+    ),
+  );
+}
+
+// Shows the prompt; throws authFailed if the user cancels.
+final passphrase = await vault.getValue(
+  'db_passphrase',
+  config: const CrossvaultConfig(
+    authenticationPrompt: AuthenticationPrompt(reason: 'Open your notes'),
+  ),
+);
+```
+
+| Level | Who can unlock |
+|---|---|
+| `none` | Default: no prompt |
+| `biometricOrDeviceCredential` | Biometrics or the device passcode / PIN / Windows Hello PIN |
+| `biometricOnly` | Biometrics enrolled now; adding or removing one invalidates the value (`keyInvalidated`). Not on Windows (`unsupported`) |
+
+How a store behaves:
+
+- A store mixes protected and plain values. `requireAuthentication` is read
+  by `setValue` only; a plain write over a protected value makes it plain.
+- `getValue` of a protected value shows the prompt. `readAll` returns plain
+  and protected values together and shows at most one prompt per protection
+  level; if the user cancels, the whole call throws `authFailed`.
+- `existsKey`, `deleteValue`, `deleteAll` and `authenticationAvailability`
+  never prompt.
+- A protected write prompts on Android and Windows (the key is used to
+  encrypt), not on iOS and macOS.
+- No screen lock, biometrics or Windows Hello set up: `setValue` throws
+  `keystoreUnavailable` and stores nothing. There is no silent fallback to a
+  plain value.
+- Linux and web have no such prompt: `setValue` with `requireAuthentication`
+  throws `unsupported`, and `authenticationAvailability` returns `none`.
+- Not combinable with iCloud sync (`synchronizable`), the macOS file
+  keychain (`useDataProtectionKeychain: false`), or the 1.x backends on
+  Android and Windows: such options are rejected with `invalidArgument` on
+  every call, like other invalid combinations.
+
+| Platform | Mechanism | Prompt text used |
+|---|---|---|
+| iOS, macOS | Keychain access control (`.userPresence` or `.biometryCurrentSet`), no iCloud sync | `reason`, `cancelLabel` |
+| Android | A Keystore key per store and level that needs authentication, used through BiometricPrompt | `title`, `subtitle`, `reason`, `cancelLabel` |
+| Windows | Windows Hello (KeyCredentialManager) key per store | None: Windows shows its own text |
+
+Platform setup is in [Platform setup](#platform-setup). Each prompt needs a
+person, so test protected values on a real device; the in-memory fake
+simulates them (see [Testing your app](#testing-your-app)).
 
 ## Guarantees
 
@@ -160,14 +230,17 @@ await vault.setValue(
 ## Platform setup
 
 - **iOS:** add `keychain-access-groups` to the entitlements only if you use
-  `accessGroup`.
+  `accessGroup`. Add `NSFaceIDUsageDescription` to `Info.plist` if you use
+  `requireAuthentication`.
 - **macOS:** sign the app (the data-protection keychain needs an
   application identifier); add `keychain-access-groups` when you use
   `accessGroup`. Quick guide: [IOS_MACOS_SETUP_QUICK.md](IOS_MACOS_SETUP_QUICK.md).
 - **Android:** exclude the crossvault files from Auto Backup and device
   transfer. A restored copy can never be decrypted, because Keystore keys
-  are not backed up.
-- **Windows:** nothing to set up.
+  are not backed up. For `requireAuthentication`, `MainActivity` must extend
+  `FlutterFragmentActivity` (otherwise protected calls throw `unsupported`).
+- **Windows:** nothing to set up. `requireAuthentication` needs Windows Hello
+  (a PIN, face or fingerprint) set up for the user.
 - **Web:** serve the app over HTTPS (or `localhost`); see [Web](#web).
 
 ### Web
@@ -210,6 +283,10 @@ setUp(() {
   CrossvaultPlatform.instance = FakeCrossvaultPlatform();
 });
 ```
+
+For protected values, set `availability` on the fake to simulate a device
+without biometrics, and `authenticate` to accept or cancel prompts; the
+prompts shown are in `prompts`.
 
 ## Packages
 

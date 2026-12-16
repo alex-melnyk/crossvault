@@ -1,6 +1,6 @@
 name: crossvault_macos
 description: "macOS implementation of crossvault: values stored in the data-protection Keychain, device-only by default."
-version: 2.0.0
+version: 2.2.0
 homepage: https://github.com/alex-melnyk/crossvault
 repository: https://github.com/alex-melnyk/crossvault/tree/main/crossvault_macos
 issue_tracker: https://github.com/alex-melnyk/crossvault/issues
@@ -27,7 +27,7 @@ flutter:
 dependencies:
   flutter:
     sdk: flutter
-  crossvault_platform_interface: ^2.0.0
+  crossvault_platform_interface: ^2.2.0
 
 dev_dependencies:
   flutter_test:

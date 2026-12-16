@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'authentication.dart' as authentication;
 import 'darwin_keychain.dart' as darwin;
 
 /// CI runners have no signing identity, so a macOS test build cannot use the
@@ -268,4 +269,5 @@ void main() {
   });
 
   group('iOS/macOS keychain', darwin.darwinKeychainTests);
+  group('authentication', authentication.authenticationTests);
 }

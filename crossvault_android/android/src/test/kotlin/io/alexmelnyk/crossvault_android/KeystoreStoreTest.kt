@@ -19,7 +19,9 @@ class KeystoreStoreTest {
     private val defaults = CallOptions()
     private val reset = CallOptions(resetOnError = true)
 
-    private fun store() = KeystoreStore("s", prefs, cipher, legacy, { freeBytes })
+    private fun store() = KeystoreStore(
+        "s", prefs, cipher, legacy, { freeBytes }, FakePrefs(), FakeAuthKeys(), FakeAuthenticator(),
+    )
 
     private fun fails(code: String, block: () -> Unit): CrossvaultError {
         val e = assertFailsWith<CrossvaultError> { block() }
@@ -177,7 +179,10 @@ class KeystoreStoreTest {
 
     @Test
     fun storesNeverShareData() {
-        val other = KeystoreStore("t", FakePrefs(), FakeCipher(), FakeLegacy(), { Long.MAX_VALUE })
+        val other = KeystoreStore(
+            "t", FakePrefs(), FakeCipher(), FakeLegacy(), { Long.MAX_VALUE },
+            FakePrefs(), FakeAuthKeys(), FakeAuthenticator(),
+        )
         store().set("k", "main", defaults)
         other.set("k", "other", defaults)
         assertEquals("main", store().get("k", defaults))

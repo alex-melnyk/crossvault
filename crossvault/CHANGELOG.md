@@ -1,3 +1,10 @@
+## 2.1.0
+
+* Linux support through the new endorsed package `crossvault_linux`: values
+  are Secret Service items (GNOME Keyring, KWallet) stored with libsecret.
+  Configure it with `CrossvaultConfig(linux: LinuxOptions(...))` (#19).
+* `LinuxOptions` is exported.
+
 ## 2.0.0
 
 Breaking release: defaults now keep secrets on the device and never lose

@@ -1,5 +1,5 @@
 name: crossvault
-description: "Secure storage for Flutter on iOS, macOS, Android and Windows: Keychain, Android Keystore and DPAPI. Device-only by default, typed errors, serialized operations."
+description: "Secure storage for Flutter on iOS, macOS, Android, Windows and Linux: Keychain, Android Keystore, DPAPI and libsecret. Device-only by default, typed errors."
 version: 2.0.0
 homepage: https://github.com/alex-melnyk/crossvault
 repository: https://github.com/alex-melnyk/crossvault/tree/main/crossvault
@@ -18,6 +18,7 @@ platforms:
   ios:
   macos:
   windows:
+  linux:
 
 environment:
   sdk: ^3.6.0
@@ -31,6 +32,7 @@ dependencies:
   crossvault_ios: ^2.0.0
   crossvault_macos: ^2.0.0
   crossvault_windows: ^2.0.0
+  crossvault_linux: ^2.1.0
 
 dev_dependencies:
   flutter_test:
@@ -49,6 +51,8 @@ flutter:
         default_package: crossvault_macos
       windows:
         default_package: crossvault_windows
+      linux:
+        default_package: crossvault_linux
 
   # To add assets to your plugin package, add an assets section, like this:
   # assets:

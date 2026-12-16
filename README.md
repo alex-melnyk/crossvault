@@ -3,7 +3,7 @@
 
   # Crossvault
 
-  **Secure storage for Flutter on iOS, macOS, Android and Windows**
+  **Secure storage for Flutter on iOS, macOS, Android, Windows and Linux**
 
   [![pub package](https://img.shields.io/pub/v/crossvault.svg)](https://pub.dev/packages/crossvault)
   [![CI](https://github.com/alex-melnyk/crossvault/actions/workflows/ci.yml/badge.svg)](https://github.com/alex-melnyk/crossvault/actions/workflows/ci.yml)
@@ -22,6 +22,7 @@ is never lost without the app being told.
 | macOS | Data-protection Keychain, same defaults as iOS |
 | Android | AES-256-GCM with the key in Android Keystore (StrongBox when available) |
 | Windows | DPAPI-encrypted files, per user; optional TPM-bound key |
+| Linux | Secret Service (GNOME Keyring, KWallet) through libsecret, per user |
 
 ```yaml
 dependencies:
@@ -50,6 +51,7 @@ platform packages are pulled in automatically.
 | [crossvault_ios](crossvault_ios) | [![pub](https://img.shields.io/pub/v/crossvault_ios.svg)](https://pub.dev/packages/crossvault_ios) | iOS implementation |
 | [crossvault_macos](crossvault_macos) | [![pub](https://img.shields.io/pub/v/crossvault_macos.svg)](https://pub.dev/packages/crossvault_macos) | macOS implementation |
 | [crossvault_windows](crossvault_windows) | [![pub](https://img.shields.io/pub/v/crossvault_windows.svg)](https://pub.dev/packages/crossvault_windows) | Windows implementation |
+| [crossvault_linux](crossvault_linux) | [![pub](https://img.shields.io/pub/v/crossvault_linux.svg)](https://pub.dev/packages/crossvault_linux) | Linux implementation |
 
 ## Guides
 
@@ -57,7 +59,8 @@ platform packages are pulled in automatically.
   the values, so native code in the host app can read them.
 - Platform setup: [iOS and macOS](crossvault/IOS_MACOS_SETUP_QUICK.md),
   [Android](crossvault/ANDROID_SETUP_QUICK.md),
-  [Windows](crossvault/WINDOWS_SETUP_QUICK.md).
+  [Windows](crossvault/WINDOWS_SETUP_QUICK.md),
+  [Linux](crossvault_linux/README.md#setup).
 - [Changelog](crossvault/CHANGELOG.md).
 
 ## Development
@@ -70,7 +73,8 @@ cd example && flutter test integration_test -d <device>
 
 CI ([ci.yml](.github/workflows/ci.yml)) runs analysis and unit tests for
 every package, and integration tests on an Android emulator, an iOS
-simulator, macOS and Windows.
+simulator, macOS, Windows and Linux (GNOME Keyring in a throwaway D-Bus
+session).
 
 ## Releasing
 
@@ -81,7 +85,8 @@ Packages are published from GitHub Actions
 package's `pubspec.yaml`. Publish in dependency order, waiting for each run:
 
 1. `crossvault_platform_interface`
-2. `crossvault_android`, `crossvault_ios`, `crossvault_macos`, `crossvault_windows`
+2. `crossvault_android`, `crossvault_ios`, `crossvault_macos`, `crossvault_windows`,
+   `crossvault_linux`
 3. `crossvault`
 
 ## License

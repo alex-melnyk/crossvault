@@ -1,3 +1,12 @@
+## 2.1.0
+
+* `LinuxOptions` (`prefix`, `collection`) for the new Linux implementation,
+  `crossvault_linux` (#19). `CrossvaultConfig` gains `linux`, and
+  `optionsFor(TargetPlatform.linux)` returns it. Sent on the channel as
+  `namespace` (nullable) and the new `collection` key.
+* `FakeCrossvaultPlatform` keeps a separate store per Linux prefix and
+  collection.
+
 ## 2.0.0
 
 * **Breaking:** `CrossvaultPlatform.deleteAll` takes `prefix`; new

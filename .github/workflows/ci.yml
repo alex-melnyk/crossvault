@@ -28,6 +28,7 @@ jobs:
           - crossvault_ios
           - crossvault_macos
           - crossvault_windows
+          - crossvault_linux
           - crossvault
     steps:
       - uses: actions/checkout@v4
@@ -174,6 +175,67 @@ jobs:
       - name: Native unit tests
         working-directory: crossvault/example
         run: build\windows\x64\plugins\crossvault_windows\Debug\crossvault_windows_test.exe
+
+  integration-linux:
+    name: integration (Linux)
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools, libsecret and GNOME Keyring
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+            libsecret-1-dev libsecret-tools gnome-keyring dbus-x11 xvfb
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: bash tool/link_local_packages.sh
+      - name: Integration and native tests
+        working-directory: crossvault/example
+        timeout-minutes: 30
+        # A throwaway session bus with GNOME Keyring unlocked by an empty
+        # password: no prompt can appear, so nothing waits for a user.
+        run: |
+          flutter pub get
+          dbus-run-session -- bash -euo pipefail -c '
+            echo -n "" | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            # Make sure the login keyring is the default collection.
+            dbus-send --session --print-reply --dest=org.freedesktop.secrets \
+              /org/freedesktop/secrets org.freedesktop.Secret.Service.SetAlias \
+              string:default objpath:/org/freedesktop/secrets/collection/login > /dev/null || true
+            xvfb-run -a flutter test integration_test/plugin_integration_test.dart -d linux --reporter expanded
+            CROSSVAULT_TEST_SECRET_SERVICE=1 \
+              build/linux/x64/debug/plugins/crossvault_linux/crossvault_linux_test
+          '
+      - name: Native tests without a Secret Service
+        working-directory: crossvault/example
+        run: |
+          test=build/linux/x64/debug/plugins/crossvault_linux/crossvault_linux_test
+          # No session bus at all.
+          DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent CROSSVAULT_TEST_NO_SECRET_SERVICE=1 \
+            "$test" --gtest_filter='NoSecretService.*'
+          # A session bus that cannot start a Secret Service (no service
+          # files), like a minimal window manager session.
+          cat > "$RUNNER_TEMP/no-secrets.conf" <<'CONF'
+          <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+           "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+          <busconfig>
+            <type>session</type>
+            <listen>unix:tmpdir=/tmp</listen>
+            <policy context="default">
+              <allow send_destination="*" eavesdrop="true"/>
+              <allow eavesdrop="true"/>
+              <allow own="*"/>
+            </policy>
+          </busconfig>
+          CONF
+          CROSSVAULT_TEST_NO_SECRET_SERVICE=1 dbus-run-session --config-file="$RUNNER_TEMP/no-secrets.conf" -- \
+            "$test" --gtest_filter='NoSecretService.*'
 
   integration-android:
     name: integration (Android emulator)

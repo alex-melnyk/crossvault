@@ -3,7 +3,7 @@
 
   # Crossvault
 
-  **Secure storage for Flutter on iOS, macOS, Android and Windows**
+  **Secure storage for Flutter on iOS, macOS, Android, Windows and Linux**
 
   [![pub package](https://img.shields.io/pub/v/crossvault.svg)](https://pub.dev/packages/crossvault)
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
@@ -21,6 +21,7 @@ never lose a value without telling the app.
 | macOS | Data-protection Keychain | `afterFirstUnlockThisDeviceOnly`, no iCloud sync |
 | Android | AES-256-GCM, key in Android Keystore | key never leaves Keystore; store excluded from backup |
 | Windows | DPAPI-encrypted files in `%LOCALAPPDATA%` | per user, does not roam |
+| Linux | Secret Service (GNOME Keyring, KWallet) through libsecret | per user, in the login keyring |
 
 > 2.0 changes defaults and error handling. Coming from 1.x? Read
 > [MIGRATION.md](MIGRATION.md).
@@ -108,6 +109,7 @@ await Crossvault.init(
     macos: MacOSOptions(service: 'com.example.app'),
     android: AndroidOptions(sharedPreferencesName: 'example_vault'),
     windows: WindowsOptions(prefix: 'example_vault'),
+    linux: LinuxOptions(prefix: 'example_vault'),
   ),
 );
 
@@ -137,6 +139,8 @@ await vault.setValue(
 | `WindowsOptions.migrateFromCredentialManager` | `true` | Moves 1.x Credential Manager entries |
 | `WindowsOptions.storageDirectory` | `null` | Absolute path; default under `%LOCALAPPDATA%` |
 | `WindowsOptions.useTPM` | `false` | Throws if the TPM is not usable; no silent fallback |
+| `LinuxOptions.prefix` | `null` (the application ID) | Store namespace |
+| `LinuxOptions.collection` | `default` | Secret Service collection: `default`, `session` or an object path |
 
 ## Guarantees
 
@@ -161,12 +165,20 @@ await vault.setValue(
   transfer. A restored copy can never be decrypted, because Keystore keys
   are not backed up.
 - **Windows:** nothing to set up.
+- **Linux:** install `libsecret-1-dev` to build; users need `libsecret-1-0`
+  and a running Secret Service (GNOME Keyring, or KWallet with its Secret
+  Service interface). Without one, calls throw `keystoreUnavailable`; there
+  is no fallback to plain files. Snap: connect the `password-manager-service`
+  plug. Flatpak: add `--talk-name=org.freedesktop.secrets`. Values are as
+  safe as the user's keyring, which unlocks at login; a locked keyring shows
+  the unlock prompt, and refusing it throws `authFailed`.
 
 Details are in each platform package's README:
 [iOS](../crossvault_ios/README.md),
 [macOS](../crossvault_macos/README.md),
 [Android](../crossvault_android/README.md),
-[Windows](../crossvault_windows/README.md).
+[Windows](../crossvault_windows/README.md),
+[Linux](../crossvault_linux/README.md).
 
 ## Testing your app
 
@@ -190,6 +202,7 @@ setUp(() {
 | [crossvault_ios](../crossvault_ios) | iOS implementation |
 | [crossvault_macos](../crossvault_macos) | macOS implementation |
 | [crossvault_windows](../crossvault_windows) | Windows implementation |
+| [crossvault_linux](../crossvault_linux) | Linux implementation |
 
 ## Development
 

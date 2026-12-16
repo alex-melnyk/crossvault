@@ -7,7 +7,7 @@ name: Publish to pub.dev
 # a release of every package push the tags in this order, waiting for each
 # run to finish:
 #   1. crossvault_platform_interface-v<version>
-#   2. crossvault_android / _ios / _macos / _windows -v<version>
+#   2. crossvault_android / _ios / _macos / _windows / _linux -v<version>
 #   3. crossvault-v<version>
 on:
   push:

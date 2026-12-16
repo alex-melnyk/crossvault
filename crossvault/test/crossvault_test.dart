@@ -119,6 +119,22 @@ void main() {
       expect(fake.calls.single.options, const WindowsOptions(prefix: 'ns'));
     });
 
+    test('Linux options are merged and used on Linux', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      await Crossvault.init(
+        config: const CrossvaultConfig(linux: LinuxOptions(prefix: 'app')),
+      );
+      await vault.deleteAll(
+        config: const CrossvaultConfig(
+          linux: LinuxOptions(collection: 'session'),
+        ),
+      );
+      expect(
+        fake.calls.single.options,
+        const LinuxOptions(prefix: 'app', collection: 'session'),
+      );
+    });
+
     test('options for other platforms are not used', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       await Crossvault.init(

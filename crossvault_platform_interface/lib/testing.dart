@@ -103,6 +103,9 @@ class FakeCrossvaultPlatform extends CrossvaultPlatform {
     if (options is WindowsOptions) {
       return 'windows:${options.prefix}';
     }
+    if (options is LinuxOptions) {
+      return 'linux:${options.collection}:${options.prefix ?? ''}';
+    }
     return 'default';
   }
 

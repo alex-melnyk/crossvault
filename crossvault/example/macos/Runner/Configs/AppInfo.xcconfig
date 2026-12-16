@@ -12,3 +12,10 @@ PRODUCT_BUNDLE_IDENTIFIER = io.alexmelnyk.crossvaultExample
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2025 io.alexmelnyk. All rights reserved.
+
+// Entitlements of Debug and Profile builds. Unsigned and ad-hoc builds (CI)
+// use DebugProfile.entitlements. For a signed build, create
+// Signing.xcconfig next to this file (it is not committed); see "Integration
+// tests on a signed Mac" in example/README.md.
+CROSSVAULT_DEBUG_ENTITLEMENTS = Runner/DebugProfile.entitlements
+#include? "Signing.xcconfig"

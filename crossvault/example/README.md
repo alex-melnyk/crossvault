@@ -35,6 +35,30 @@ The macOS app features:
 
 **Note:** The data-protection keychain needs a signed build: pick a team in Xcode, or see the [macOS signing notes](../../crossvault_macos/README.md#signing-and-entitlements).
 
+### Integration tests on a signed Mac
+
+CI runs the macOS suite unsigned, against the file-based keychain
+(`--dart-define=CROSSVAULT_IT_FILE_KEYCHAIN=true`). To test the default,
+the data-protection keychain, sign the build:
+
+1. Create `macos/Runner/Configs/Signing.xcconfig` (git-ignored):
+
+   ```
+   DEVELOPMENT_TEAM = ABCDE12345
+   CODE_SIGN_IDENTITY = Apple Development
+   CROSSVAULT_DEBUG_ENTITLEMENTS = Runner/Signed.entitlements
+   ```
+
+   `Runner/Signed.entitlements` is `DebugProfile.entitlements` plus the
+   `keychain-access-groups` entitlement the data-protection keychain needs.
+   Without this file, Debug and Profile builds keep `DebugProfile.entitlements`,
+   because a restricted entitlement can stop an unsigned app from launching.
+2. Run the suite without `CROSSVAULT_IT_FILE_KEYCHAIN`:
+
+   ```bash
+   flutter test integration_test/plugin_integration_test.dart -d macos
+   ```
+
 ### Android
 ```bash
 flutter run -d android

@@ -1,6 +1,6 @@
 name: crossvault_platform_interface
 description: "Platform interface for crossvault: the shared API, options, method-channel contract and typed errors for the secure storage implementations."
-version: 2.0.0
+version: 2.1.0
 homepage: https://github.com/alex-melnyk/crossvault
 repository: https://github.com/alex-melnyk/crossvault/tree/main/crossvault_platform_interface
 issue_tracker: https://github.com/alex-melnyk/crossvault/issues

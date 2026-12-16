@@ -1,6 +1,7 @@
 import 'package:crossvault_platform_interface/src/options/android_options.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:crossvault_platform_interface/src/options/ios_options.dart';
+import 'package:crossvault_platform_interface/src/options/linux_options.dart';
 import 'package:crossvault_platform_interface/src/options/macos_options.dart';
 import 'package:crossvault_platform_interface/src/options/web_options.dart';
 import 'package:crossvault_platform_interface/src/options/windows_options.dart';
@@ -17,6 +18,7 @@ import 'package:flutter/foundation.dart';
 ///     android: AndroidOptions(sharedPreferencesName: 'my_secure_storage'),
 ///     windows: WindowsOptions(prefix: 'my_app'),
 ///     web: WebOptions(prefix: 'my_app'),
+///     linux: LinuxOptions(prefix: 'my_app'),
 ///   ),
 /// );
 /// ```
@@ -28,6 +30,7 @@ class CrossvaultConfig {
     this.android,
     this.windows,
     this.web,
+    this.linux,
   });
 
   /// Options for iOS.
@@ -45,6 +48,9 @@ class CrossvaultConfig {
   /// Options for the web, whatever the browser's operating system.
   final WebOptions? web;
 
+  /// Options for Linux.
+  final LinuxOptions? linux;
+
   /// The options for [platform], or `null` if none are set.
   ///
   /// When [isWeb] is `true` (pass `kIsWeb`), returns [web]: on the web,
@@ -60,8 +66,9 @@ class CrossvaultConfig {
         return android;
       case TargetPlatform.windows:
         return windows;
-      case TargetPlatform.fuchsia:
       case TargetPlatform.linux:
+        return linux;
+      case TargetPlatform.fuchsia:
         return null;
     }
   }
@@ -78,6 +85,7 @@ class CrossvaultConfig {
       android: _merge(android, other.android),
       windows: _merge(windows, other.windows),
       web: _merge(web, other.web),
+      linux: _merge(linux, other.linux),
     );
   }
 
@@ -90,6 +98,6 @@ class CrossvaultConfig {
   @override
   String toString() {
     return 'CrossvaultConfig(ios: $ios, macos: $macos, android: $android, '
-        'windows: $windows, web: $web)';
+        'windows: $windows, linux: $linux, web: $web)';
   }
 }

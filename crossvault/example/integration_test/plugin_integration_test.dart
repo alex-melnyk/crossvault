@@ -33,6 +33,7 @@ CrossvaultConfig storeConfig(String name) => CrossvaultConfig(
       android: AndroidOptions(sharedPreferencesName: 'crossvault_it_$name'),
       windows: WindowsOptions(prefix: 'crossvault_it_$name'),
       web: WebOptions(prefix: 'crossvault_it_$name'),
+      linux: LinuxOptions(prefix: 'crossvault_it_$name'),
     );
 
 Matcher throwsCode(CrossvaultErrorCode code) => throwsA(
@@ -190,6 +191,80 @@ void main() {
       ),
       throwsCode(CrossvaultErrorCode.invalidArgument),
     );
+  });
+
+  testWidgets('Linux: prefix and collection select the store', (tester) async {
+    if (!Platform.isLinux) return;
+    const session = CrossvaultConfig(
+      linux: LinuxOptions(prefix: 'crossvault_it_main', collection: 'session'),
+    );
+    await vault.deleteAll(config: session);
+    await vault.setValue('account:1:token', 'keyring', config: main);
+    await vault.setValue('account:1:token', 'session', config: session);
+    await vault.setValue('account:1:db', 'session db', config: session);
+    await vault.setValue('account:1:token', 'other', config: other);
+
+    expect(await vault.readAll(prefix: 'account:1:', config: main), {
+      'account:1:token': 'keyring',
+    });
+    expect(await vault.readAll(prefix: 'account:1:', config: session), {
+      'account:1:token': 'session',
+      'account:1:db': 'session db',
+    });
+
+    await vault.deleteAll(prefix: 'account:1:t', config: session);
+    expect(await vault.readAll(config: session), {
+      'account:1:db': 'session db',
+    });
+    await vault.deleteAll(config: session);
+    expect(await vault.readAll(config: session), isEmpty);
+    expect(await vault.getValue('account:1:token', config: main), 'keyring');
+    expect(await vault.getValue('account:1:token', config: other), 'other');
+  });
+
+  testWidgets('Linux: items use the documented layout', (tester) async {
+    if (!Platform.isLinux) return;
+    await vault.setValue('layout', 'v', config: main);
+    await vault.setValue('crossvault.it.layout', 'd');
+    try {
+      final ProcessResult result;
+      try {
+        result = await Process.run('secret-tool', [
+          'search',
+          '--all',
+          '--unlock',
+          'xdg:schema',
+          'io.alexmelnyk.crossvault',
+          'key',
+          'layout',
+        ]);
+      } on ProcessException {
+        debugPrint('crossvault-it: secret-tool not installed, layout skipped');
+        return;
+      }
+      final out = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, 0, reason: out);
+      expect(out, contains('io.alexmelnyk.crossvault'));
+      expect(out, contains('attribute.store = crossvault_it_main'));
+      expect(out, contains('attribute.key = layout'));
+      expect(out, contains('secret = v'));
+
+      // Without LinuxOptions.prefix the store is the application ID.
+      final byDefault = await Process.run('secret-tool', [
+        'search',
+        '--all',
+        'xdg:schema',
+        'io.alexmelnyk.crossvault',
+        'key',
+        'crossvault.it.layout',
+      ]);
+      expect(
+        '${byDefault.stdout}${byDefault.stderr}',
+        contains('attribute.store = io.alexmelnyk.crossvault_example'),
+      );
+    } finally {
+      await vault.deleteValue('crossvault.it.layout');
+    }
   });
 
   group('iOS/macOS keychain', darwin.darwinKeychainTests);

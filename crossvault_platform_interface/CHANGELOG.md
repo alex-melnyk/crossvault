@@ -5,6 +5,12 @@
 * `CrossvaultConfig.optionsFor` takes `isWeb`: on the web it returns the
   web options whatever the browser's operating system.
 * `FakeCrossvaultPlatform` keeps web stores apart by `WebOptions.prefix`.
+* `LinuxOptions` (`prefix`, `collection`) for the new Linux implementation,
+  `crossvault_linux` (#19). `CrossvaultConfig` gains `linux`, and
+  `optionsFor(TargetPlatform.linux)` returns it. Sent on the channel as
+  `namespace` (nullable) and the new `collection` key.
+* `FakeCrossvaultPlatform` keeps a separate store per Linux prefix and
+  collection.
 
 ## 2.0.0
 

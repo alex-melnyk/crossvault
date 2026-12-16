@@ -13,7 +13,8 @@ Terms used below:
 - **value**: the string passed to `setValue`, stored as UTF-8.
 - **store**: the set of items selected by the options (service and access
   group on Apple platforms, `sharedPreferencesName` on Android, `prefix` on
-  Windows). `readAll` and `deleteAll` never cross a store boundary.
+  Windows, `prefix` and `collection` on Linux, `prefix` on the web).
+  `readAll` and `deleteAll` never cross a store boundary.
 
 ## iOS and macOS: Keychain
 
@@ -178,11 +179,79 @@ looks there (after `crossvault:<key>`). Target names are case-insensitive.
   (`valueTooLarge`), never truncated. It reads `crossvault_tpm` entries but
   does not write them.
 
+## Linux: Secret Service
+
+Each item is one Secret Service item (`org.freedesktop.secrets`, through
+libsecret) in the collection `LinuxOptions.collection` (default: the alias
+`default`, the user's default keyring):
+
+| Property | Value |
+|---|---|
+| Attribute `xdg:schema` | `io.alexmelnyk.crossvault` |
+| Attribute `store` | `LinuxOptions.prefix`; when it is `null`, the application ID of the default `GApplication` (`APPLICATION_ID` in the runner), else the program name (`g_get_prgname()`), else `crossvault` |
+| Attribute `key` | the key |
+| Secret | the value as UTF-8 bytes, nothing added; content type `text/plain` |
+| Label | `<store>:<key>` |
+
+Rules:
+
+- An item is identified by (collection, `xdg:schema`, `store`, `key`).
+  Writes use `CreateItem` with `replace = true`; reads and deletes search
+  only the configured collection, with exact attribute matches.
+- `readAll` and `deleteAll` search by `xdg:schema` and `store`, then filter
+  the `key` attribute by prefix.
+- A missing `default` collection is created on the first write (the service
+  may prompt for a keyring password); a missing collection with another
+  alias or path is never created.
+- A locked collection is unlocked through the service's prompt before a
+  value is read, written or deleted. Attributes are readable while it is
+  locked, so `existsKey` never prompts.
+- crossvault never stores values anywhere else (no file fallback, no
+  libsecret file backend in sandboxes).
+
+Reading from the command line or C:
+
+```bash
+secret-tool lookup xdg:schema io.alexmelnyk.crossvault \
+  store com.example.my_app key db_passphrase
+```
+
+```c
+static const SecretSchema schema = {
+  "io.alexmelnyk.crossvault", SECRET_SCHEMA_NONE,
+  { { "store", SECRET_SCHEMA_ATTRIBUTE_STRING },
+    { "key", SECRET_SCHEMA_ATTRIBUTE_STRING },
+    { NULL, 0 } }
+};
+gchar *value = secret_password_lookup_sync (&schema, NULL, &error,
+    "store", "com.example.my_app", "key", "db_passphrase", NULL);
+```
+
+`secret_password_lookup_sync` searches every unlocked collection; values
+containing U+0000 need `secret_password_lookup_binary_sync`.
+
 ## Concurrency
 
 - Dart: calls from all `Crossvault` instances in one isolate run one at a
   time, in call order.
 - Native: each implementation serializes operations per store for the whole
   process (all isolates and engines). Windows also locks across processes.
+  Linux runs every call on one worker thread, in call order.
 - Each single operation is atomic. There are no transactions across keys;
   `readAll` and `deleteAll` are atomic per store within a process.
+
+## Web: IndexedDB
+
+Each store is an IndexedDB database of the page's origin, named
+`crossvault:<WebOptions.prefix>` (default prefix `crossvault`), with two
+object stores:
+
+| Object store | Content |
+|---|---|
+| `keys` | One AES-256-GCM `CryptoKey` under `aes-gcm`, created with `extractable: false` |
+| `values` | One record per item, keyed by the item key |
+
+A record is a `Uint8Array`: a format byte (`1`), a random 12-byte IV, then
+the AES-256-GCM ciphertext and 16-byte tag of the UTF-8 value. The item key
+is the additional authenticated data. Details are in
+[crossvault_web](../crossvault_web/README.md).

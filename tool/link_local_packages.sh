@@ -13,6 +13,7 @@ packages=(
   crossvault_macos
   crossvault_windows
   crossvault_web
+  crossvault_linux
   crossvault
 )
 

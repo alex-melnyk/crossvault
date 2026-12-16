@@ -3,7 +3,7 @@
 
   # Crossvault
 
-  **Secure storage for Flutter on iOS, macOS, Android and Windows**
+  **Secure storage for Flutter on iOS, macOS, Android, Windows, Linux and web**
 
   [![pub package](https://img.shields.io/pub/v/crossvault.svg)](https://pub.dev/packages/crossvault)
   [![CI](https://github.com/alex-melnyk/crossvault/actions/workflows/ci.yml/badge.svg)](https://github.com/alex-melnyk/crossvault/actions/workflows/ci.yml)
@@ -16,17 +16,18 @@ Crossvault stores small secrets (tokens, keys, database passphrases) in each
 platform's own key store. Values stay on the device by default, and a value
 is never lost without the app being told.
 
-| Platform | Storage |
-|---|---|
-| iOS | Keychain, `afterFirstUnlockThisDeviceOnly`, no iCloud sync |
-| macOS | Data-protection Keychain, same defaults as iOS |
-| Android | AES-256-GCM with the key in Android Keystore (StrongBox when available) |
-| Windows | DPAPI-encrypted files, per user; optional TPM-bound key |
-| Web | AES-256-GCM (Web Crypto) with a non-extractable key in IndexedDB; no protection against XSS |
+| Platform | Where values live | What that means |
+|---|---|---|
+| iOS | Keychain | Readable after the first unlock since the phone last restarted, including in the background. Never leaves the phone: not synced, not restored to a new phone, so the app signs in again there. |
+| macOS | Data-protection Keychain | Same as iOS. Needs a signed app. |
+| Android | Encrypted with a key held in Android Keystore | The key can't leave the device's secure hardware. Excluded from backups, so a new phone starts empty. |
+| Windows | Encrypted files under the user's profile | Only this Windows user on this PC can decrypt them. They don't roam to other PCs. |
+| Linux | The desktop keyring (GNOME Keyring or KWallet) | Unlocked when the user logs in. Not available without a desktop keyring. |
+| Web | Encrypted in the browser's IndexedDB storage | Safe from other sites and from copies of the disk, but not from scripts running on your own site. Clearing site data deletes everything. |
 
 ```yaml
 dependencies:
-  crossvault: ^2.0.0
+  crossvault: ^2.1.0
 ```
 
 ```dart
@@ -52,6 +53,7 @@ platform packages are pulled in automatically.
 | [crossvault_macos](crossvault_macos) | [![pub](https://img.shields.io/pub/v/crossvault_macos.svg)](https://pub.dev/packages/crossvault_macos) | macOS implementation |
 | [crossvault_windows](crossvault_windows) | [![pub](https://img.shields.io/pub/v/crossvault_windows.svg)](https://pub.dev/packages/crossvault_windows) | Windows implementation |
 | [crossvault_web](crossvault_web) | [![pub](https://img.shields.io/pub/v/crossvault_web.svg)](https://pub.dev/packages/crossvault_web) | Web implementation |
+| [crossvault_linux](crossvault_linux) | [![pub](https://img.shields.io/pub/v/crossvault_linux.svg)](https://pub.dev/packages/crossvault_linux) | Linux implementation |
 
 ## Guides
 
@@ -59,7 +61,8 @@ platform packages are pulled in automatically.
   the values, so native code in the host app can read them.
 - Platform setup: [iOS and macOS](crossvault/IOS_MACOS_SETUP_QUICK.md),
   [Android](crossvault/ANDROID_SETUP_QUICK.md),
-  [Windows](crossvault/WINDOWS_SETUP_QUICK.md).
+  [Windows](crossvault/WINDOWS_SETUP_QUICK.md),
+  [Linux](crossvault_linux/README.md#setup).
 - [Changelog](crossvault/CHANGELOG.md).
 
 ## Development
@@ -72,7 +75,8 @@ cd example && flutter test integration_test -d <device>
 
 CI ([ci.yml](.github/workflows/ci.yml)) runs analysis and unit tests for
 every package, and integration tests on an Android emulator, an iOS
-simulator, macOS, Windows and Chrome.
+simulator, macOS, Windows, Linux (GNOME Keyring in a throwaway D-Bus
+session) and Chrome.
 
 ## Releasing
 
@@ -84,7 +88,7 @@ package's `pubspec.yaml`. Publish in dependency order, waiting for each run:
 
 1. `crossvault_platform_interface`
 2. `crossvault_android`, `crossvault_ios`, `crossvault_macos`, `crossvault_windows`,
-   `crossvault_web`
+   `crossvault_linux`, `crossvault_web`
 3. `crossvault`
 
 ## License

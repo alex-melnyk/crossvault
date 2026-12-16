@@ -51,6 +51,25 @@ void main() {
         isNull);
   });
 
+  test('Linux stores are separated by prefix and collection', () async {
+    const app = LinuxOptions(prefix: 'app');
+    const session = LinuxOptions(prefix: 'app', collection: 'session');
+    await fake.setValue('k', 'default', options: app);
+    await fake.setValue('k', 'session', options: session);
+    expect(await fake.getValue('k', options: app), 'default');
+    expect(await fake.getValue('k', options: session), 'session');
+    expect(await fake.getValue('k', options: const LinuxOptions()), isNull);
+    await fake.deleteAll(options: app);
+    expect(await fake.getValue('k', options: session), 'session');
+  });
+
+  test('validates Linux options', () async {
+    await expectLater(
+      fake.setValue('k', 'v', options: const LinuxOptions(prefix: 'a b')),
+      throwsA(isA<CrossvaultException>()),
+    );
+  });
+
   test('failNext throws once', () async {
     fake.failNext(const CrossvaultException(CrossvaultErrorCode.deviceLocked));
     await expectLater(fake.getValue('a'), throwsA(isA<CrossvaultException>()));

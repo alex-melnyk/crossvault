@@ -198,16 +198,20 @@ jobs:
       - name: Integration and native tests
         working-directory: crossvault/example
         timeout-minutes: 30
-        # A throwaway session bus with GNOME Keyring unlocked by an empty
-        # password: no prompt can appear, so nothing waits for a user.
+        # A throwaway session bus with GNOME Keyring, its login keyring
+        # unlocked with a fixed password, so no prompt waits for a user.
         run: |
           flutter pub get
           dbus-run-session -- bash -euo pipefail -c '
-            echo -n "" | gnome-keyring-daemon --unlock --components=secrets > /dev/null
-            # Make sure the login keyring is the default collection.
+            # Create and unlock the login keyring, then start the Secret
+            # Service component of the same daemon.
+            echo -n "crossvault-ci" | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            gnome-keyring-daemon --start --components=secrets > /dev/null
             dbus-send --session --print-reply --dest=org.freedesktop.secrets \
-              /org/freedesktop/secrets org.freedesktop.Secret.Service.SetAlias \
-              string:default objpath:/org/freedesktop/secrets/collection/login > /dev/null || true
+              /org/freedesktop/secrets org.freedesktop.DBus.Properties.Get \
+              string:org.freedesktop.Secret.Service string:Collections
+            dbus-send --session --print-reply --dest=org.freedesktop.secrets \
+              /org/freedesktop/secrets org.freedesktop.Secret.Service.ReadAlias string:default
             xvfb-run -a flutter test integration_test/plugin_integration_test.dart -d linux --reporter expanded
             CROSSVAULT_TEST_SECRET_SERVICE=1 \
               build/linux/x64/debug/plugins/crossvault_linux/crossvault_linux_test

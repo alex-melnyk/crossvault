@@ -156,7 +156,8 @@ CI runs them in a throwaway D-Bus session with an unlocked GNOME Keyring:
 
 ```bash
 dbus-run-session -- bash -c '
-  echo -n "" | gnome-keyring-daemon --unlock --components=secrets
+  echo -n "test" | gnome-keyring-daemon --unlock --components=secrets
+  gnome-keyring-daemon --start --components=secrets
   CROSSVAULT_TEST_SECRET_SERVICE=1 build/linux/x64/debug/plugins/crossvault_linux/crossvault_linux_test'
 ```
 

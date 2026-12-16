@@ -91,7 +91,6 @@ bool IsServiceUnavailable(const GError* error) {
       case G_IO_ERROR_CLOSED:
       case G_IO_ERROR_TIMED_OUT:
       case G_IO_ERROR_CONNECTION_REFUSED:
-      case G_IO_ERROR_CONNECTION_CLOSED:
       case G_IO_ERROR_BROKEN_PIPE:
         return true;
       default:
@@ -165,12 +164,17 @@ class Session {
     GError* raw_error = nullptr;
     SecretCollection* found = nullptr;
     if (!name.empty() && name[0] == '/') {
-      found = secret_collection_new_for_dbus_path_sync(
-          service_.get(), name.c_str(), SECRET_COLLECTION_NONE, nullptr,
-          &raw_error);
-      if (found == nullptr && raw_error != nullptr &&
-          IsMissingObject(raw_error)) {
-        g_clear_error(&raw_error);
+      // libsecret's stable API has no lookup by path: list the collections.
+      if (secret_service_load_collections_sync(service_.get(), nullptr,
+                                               &raw_error)) {
+        GList* collections = secret_service_get_collections(service_.get());
+        for (GList* node = collections; node != nullptr; node = node->next) {
+          if (name == g_dbus_proxy_get_object_path(G_DBUS_PROXY(node->data))) {
+            found = SECRET_COLLECTION(g_object_ref(node->data));
+            break;
+          }
+        }
+        g_list_free_full(collections, g_object_unref);
       }
     } else {
       found = secret_collection_for_alias_sync(service_.get(), name.c_str(),

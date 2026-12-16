@@ -365,6 +365,9 @@ jobs:
     if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      # Retry downloads that fail while the Gradle cache is still empty.
+      GRADLE_OPTS: -Dorg.gradle.internal.http.connectionTimeout=60000 -Dorg.gradle.internal.repository.max.retries=5
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -376,6 +379,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Caches ~/.gradle (wrapper and dependencies), so repeat runs do not
+      # download from Maven Central, which answers CI runners with 429s.
+      # Written on every branch, so a PR's reruns use it too.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

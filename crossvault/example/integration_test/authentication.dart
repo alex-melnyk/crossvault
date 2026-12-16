@@ -40,6 +40,8 @@ void authenticationTests() {
 
   testWidgets('plain values ignore requireAuthentication on reads',
       (tester) async {
+    // The file keychain rejects the option on every call (invalidArgument).
+    if (!kIsWeb && Platform.isMacOS && fileKeychain) return;
     await vault.setValue('plain', 'v', config: plain);
     expect(await vault.getValue('plain', config: protect), 'v');
     expect(await vault.existsKey('plain', config: protect), isTrue);

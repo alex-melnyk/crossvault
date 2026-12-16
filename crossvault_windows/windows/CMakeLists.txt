@@ -50,6 +50,9 @@ add_library(${PLUGIN_NAME} SHARED
 # application-level CMakeLists.txt. This can be removed for plugins that want
 # full control over build settings.
 apply_standard_settings(${PLUGIN_NAME})
+# C++/WinRT (Windows Hello) needs C++20: in C++17 it includes
+# <experimental/coroutine>, which current MSVC rejects.
+target_compile_features(${PLUGIN_NAME} PRIVATE cxx_std_20)
 
 # Symbols are hidden by default to reduce the chance of accidental conflicts
 # between plugins. This should not be removed; any symbols that should be
@@ -103,8 +106,10 @@ add_executable(${TEST_RUNNER}
   ${PLUGIN_SOURCES}
 )
 apply_standard_settings(${TEST_RUNNER})
-# The tests hold u8"" literals; read the sources as UTF-8 on any code page.
-target_compile_options(${TEST_RUNNER} PRIVATE /utf-8)
+target_compile_features(${TEST_RUNNER} PRIVATE cxx_std_20)
+# The tests hold u8"" literals; read the sources as UTF-8 on any code page,
+# and keep u8"" a char string in C++20.
+target_compile_options(${TEST_RUNNER} PRIVATE /utf-8 /Zc:char8_t-)
 # The 1.x plugin (test/legacy_v1, verbatim) writes items exactly as 1.x did.
 set_source_files_properties(test/legacy_v1_plugin.cpp PROPERTIES
   COMPILE_OPTIONS "/W0;/WX-")

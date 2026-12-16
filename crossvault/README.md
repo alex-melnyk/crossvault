@@ -202,7 +202,8 @@ How a store behaves:
   throws `unsupported`, and `authenticationAvailability` returns `none`.
 - Not combinable with iCloud sync (`synchronizable`), the macOS file
   keychain (`useDataProtectionKeychain: false`), or the 1.x backends on
-  Android and Windows: `setValue` throws `invalidArgument`.
+  Android and Windows: such options are rejected with `invalidArgument` on
+  every call, like other invalid combinations.
 
 | Platform | Mechanism | Prompt text used |
 |---|---|---|

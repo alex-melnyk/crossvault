@@ -24,23 +24,8 @@ never lose a value without telling the app.
 | Linux | The desktop keyring (GNOME Keyring or KWallet) | Unlocked when the user logs in. Not available without a desktop keyring. |
 | Web | Encrypted in the browser's IndexedDB storage | Safe from other sites and from copies of the disk, but not from scripts running on your own site. Clearing site data deletes everything. |
 
-<p align="center"><img src="https://raw.githubusercontent.com/alex-melnyk/crossvault/main/crossvault/doc/how-it-works.svg" alt="How a call flows: your app calls Crossvault, which runs calls one at a time and passes them to the platform interface with the options for the current platform. The platform package stores the value in the Keychain (iOS, macOS), AES-GCM with a key in Android Keystore, DPAPI files (Windows), the Secret Service keyring (Linux) or Web Crypto and IndexedDB (web)."/></p>
-
-<details>
-<summary>Diagram source (Mermaid)</summary>
-
-```mermaid
-flowchart LR
-  App["Your app<br/>Crossvault().setValue('token', v)"] --> Q["crossvault<br/>one call at a time,<br/>CrossvaultException"]
-  Q --> PI["platform interface<br/>options for this platform"]
-  PI --> iOS["iOS / macOS<br/>Keychain"]
-  PI --> And["Android<br/>AES-GCM, key in Keystore"]
-  PI --> Win["Windows<br/>DPAPI files"]
-  PI --> Lin["Linux<br/>Secret Service keyring"]
-  PI --> Web["Web<br/>Web Crypto + IndexedDB"]
-```
-
-</details>
+<!-- Diagram sources: doc/how-it-works.svg and doc/read-results.svg. Edit the SVG files directly. -->
+<p align="center"><img src="https://raw.githubusercontent.com/alex-melnyk/crossvault/main/crossvault/doc/how-it-works.svg" alt="How a call flows: your app calls crossvault, which runs one call at a time and throws typed errors. The platform interface picks the options for this platform, and the platform package stores the value: Keychain on iOS and macOS, AES-256-GCM with a key in Android Keystore on Android, DPAPI-encrypted files on Windows, the Secret Service keyring on Linux, and Web Crypto with IndexedDB on the web."/></p>
 
 > 2.0 changes defaults and error handling. Coming from 1.x? Read
 > [MIGRATION.md](MIGRATION.md).
@@ -81,26 +66,7 @@ Every method throws only `CrossvaultException`. `getValue` returns `null`
 only when the key does not exist: a value that exists but cannot be read
 throws, so the app never mistakes "locked" or "broken" for "missing".
 
-<p align="center"><img src="https://raw.githubusercontent.com/alex-melnyk/crossvault/main/crossvault/doc/read-results.svg" width="440" alt="What getValue returns: null when the key is missing; the value when it can be read; deviceLocked when the device is locked (the value is still there, retry later); keystoreUnavailable or unsupported when the store is not available; keyInvalidated when the key is gone (the value is gone, sign in again); dataCorrupted when the value cannot be decrypted or decoded."/></p>
-
-<details>
-<summary>Diagram source (Mermaid)</summary>
-
-```mermaid
-flowchart TD
-  G["getValue(key)"] --> K{"Key stored?"}
-  K -- no --> N["returns null"]
-  K -- yes --> L{"Device locked?<br/>iOS/macOS before first unlock,<br/>Linux keyring locked"}
-  L -- yes --> DL["throws deviceLocked<br/>The value is still there. Retry later."]
-  L -- no --> S{"Key store usable?"}
-  S -- "not available" --> KU["throws keystoreUnavailable / unsupported"]
-  S -- "key gone or invalidated" --> KI["throws keyInvalidated<br/>The value is gone. Sign in again."]
-  S -- usable --> D{"Value can be decrypted<br/>and decoded?"}
-  D -- no --> DC["throws dataCorrupted"]
-  D -- yes --> V["returns the value"]
-```
-
-</details>
+<p align="center"><img src="https://raw.githubusercontent.com/alex-melnyk/crossvault/main/crossvault/doc/read-results.svg" alt="What getValue returns: the value when it is stored and readable; null when the key is not stored. Otherwise it throws CrossvaultException: deviceLocked when the device or keyring is locked (the value is still there, retry after unlock); keyInvalidated when the encryption key is gone (the value is lost, sign in again); dataCorrupted when the value cannot be decrypted (the value is lost, delete it and sign in again); keystoreUnavailable or unsupported when the store cannot be used here (handle it or fall back)."/></p>
 
 ```dart
 try {

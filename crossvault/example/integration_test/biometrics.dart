@@ -1,5 +1,6 @@
 // Integration tests for requireAuthentication with simulated biometrics:
-// Face ID on the iOS simulator, a fingerprint on the Android emulator.
+// Face ID on the iOS simulator. (The Android emulator path in
+// tool/ci_biometrics.sh is kept but not run in CI; see ci.yml.)
 //
 // They need a host that answers the prompts, so they run only with
 // `--dart-define=CROSSVAULT_IT_BIOMETRICS=true`, which CI sets together with
@@ -28,12 +29,16 @@ const bool simulatedBiometrics =
 /// A flutter_secure_storage store of this test only.
 const fss.FlutterSecureStorage _fssBio = fss.FlutterSecureStorage(
   iOptions: fss.IOSOptions(accountName: 'crossvault.it.bio'),
-  aOptions: fss.AndroidOptions(storageNamespace: 'crossvault_it_bio'),
+  aOptions: fss.AndroidOptions(
+    storageNamespace: 'crossvault_it_bio',
+    preferencesKeyPrefix: 'crossvault_it_bio',
+  ),
 );
 
 const FlutterSecureStorageSource _bioSource = FlutterSecureStorageSource(
   accountName: 'crossvault.it.bio',
   storageNamespace: 'crossvault_it_bio',
+  preferencesKeyPrefix: 'crossvault_it_bio',
 );
 
 var _command = 0;
@@ -162,7 +167,7 @@ void biometricTests() {
         deleteSource: true,
       ),
     );
-    expect(report.imported, ['imported']);
+    expect(report.imported, ['imported'], reason: '$report ${report.failed}');
     expect(report.failed, isEmpty);
     expect(report.sourceDeleted, isTrue);
     expect(

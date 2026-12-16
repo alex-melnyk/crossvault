@@ -98,10 +98,11 @@ cd example && flutter test integration_test -d <device>
 CI ([ci.yml](.github/workflows/ci.yml)) runs analysis and unit tests for
 every package, and integration tests on an Android emulator, an iOS
 simulator, macOS, Windows, Linux (GNOME Keyring in a throwaway D-Bus
-session) and Chrome. On the iOS simulator and the Android emulator,
-[tool/ci_biometrics.sh](tool/ci_biometrics.sh) enrolls Face ID or a fingerprint
-and answers the prompts of the `requireAuthentication` tests; Mac Touch ID
-and Windows Hello are tested by hand.
+session) and Chrome. On the iOS simulator,
+[tool/ci_biometrics.sh](tool/ci_biometrics.sh) enrolls Face ID and answers
+the prompts of the `requireAuthentication` tests. Android biometrics are
+covered by the Kotlin unit tests; Android, Mac Touch ID and Windows Hello
+prompts are tested by hand.
 
 On a pull request only the jobs for the packages you changed run. A change
 in `crossvault_platform_interface`, `tool/` or `.github/workflows/` runs

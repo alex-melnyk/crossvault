@@ -78,6 +78,13 @@ every package, and integration tests on an Android emulator, an iOS
 simulator, macOS, Windows, Linux (GNOME Keyring in a throwaway D-Bus
 session) and Chrome.
 
+On a pull request only the jobs for the packages you changed run. A change
+in `crossvault_platform_interface`, `tool/` or `.github/workflows/` runs
+everything. A change in `crossvault` (including `example/`) runs its package
+job and every integration job. A change in `crossvault_<platform>` runs that
+package job and that platform's integration job. Pushes to `main` and
+`develop` and manual runs always run everything.
+
 ## Releasing
 
 Packages are published from GitHub Actions

@@ -1,3 +1,11 @@
+# Which jobs run on a pull request:
+# - a change under tool/ or .github/workflows/, or in crossvault_platform_interface,
+#   runs everything;
+# - a change in crossvault (including example/) runs its package job, the
+#   example analysis and every integration job;
+# - a change in crossvault_<platform> runs that package job and that
+#   platform's integration job only.
+# Pushes to main/develop and manual runs always run everything.
 name: CI
 
 on:
@@ -16,21 +24,69 @@ env:
   FLUTTER_VERSION: '3.38.10'
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.plan.outputs.packages }}
+      example: ${{ steps.plan.outputs.example }}
+      android: ${{ steps.plan.outputs.android }}
+      ios: ${{ steps.plan.outputs.ios }}
+      macos: ${{ steps.plan.outputs.macos }}
+      windows: ${{ steps.plan.outputs.windows }}
+      linux: ${{ steps.plan.outputs.linux }}
+      web: ${{ steps.plan.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            ci: ['.github/workflows/**', 'tool/**']
+            crossvault_platform_interface: ['crossvault_platform_interface/**']
+            crossvault: ['crossvault/**']
+            crossvault_android: ['crossvault_android/**']
+            crossvault_ios: ['crossvault_ios/**']
+            crossvault_macos: ['crossvault_macos/**']
+            crossvault_windows: ['crossvault_windows/**']
+            crossvault_linux: ['crossvault_linux/**']
+            crossvault_web: ['crossvault_web/**']
+      - name: Plan the jobs
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          FILTER: ${{ toJSON(steps.filter.outputs) }}
+        run: |
+          changed() { [ "$EVENT" != pull_request ] || [ "$(echo "$FILTER" | jq -r --arg k "$1" '.[$k]')" = true ]; }
+          all=false
+          if [ "$EVENT" != pull_request ] || changed ci || changed crossvault_platform_interface; then all=true; fi
+          sel() { # sel <package> [app]: run for $all, the package itself or (app) crossvault
+            { [ "$all" = true ] || changed "$1" || { [ "${2:-}" = app ] && changed crossvault; }; } && echo true || echo false
+          }
+          pkgs=()
+          for p in crossvault_platform_interface crossvault_android crossvault_ios crossvault_macos crossvault_windows crossvault_web crossvault_linux crossvault; do
+            [ "$(sel "$p")" = true ] && pkgs+=("$p")
+          done
+          json=$(printf '%s\n' "${pkgs[@]:-}" | jq -R . | jq -sc 'map(select(length>0))')
+          {
+            echo "packages=$json"
+            echo "example=$([ "$json" != '[]' ] && echo true || echo false)"
+            for p in android ios macos windows linux web; do
+              echo "$p=$(sel crossvault_$p app)"
+            done
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
   package:
     name: ${{ matrix.package }}
+    needs: changes
+    if: needs.changes.outputs.packages != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        package:
-          - crossvault_platform_interface
-          - crossvault_android
-          - crossvault_ios
-          - crossvault_macos
-          - crossvault_windows
-          - crossvault_web
-          - crossvault_linux
-          - crossvault
+        package: ${{ fromJSON(needs.changes.outputs.packages) }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -62,6 +118,8 @@ jobs:
 
   example:
     name: example (analyze)
+    needs: changes
+    if: needs.changes.outputs.example == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,7 +138,8 @@ jobs:
 
   integration-ios:
     name: integration (iOS simulator)
-    needs: package
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.ios == 'true'
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -141,7 +200,8 @@ jobs:
 
   integration-macos:
     name: integration (macOS)
-    needs: package
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.macos == 'true'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -163,7 +223,8 @@ jobs:
 
   integration-windows:
     name: integration (Windows)
-    needs: package
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -186,7 +247,8 @@ jobs:
 
   integration-web:
     name: integration (web)
-    needs: package
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -214,7 +276,8 @@ jobs:
 
   integration-linux:
     name: integration (Linux)
-    needs: package
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -279,7 +342,8 @@ jobs:
 
   integration-android:
     name: integration (Android emulator)
-    needs: package
+    needs: [changes, package]
+    if: always() && !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

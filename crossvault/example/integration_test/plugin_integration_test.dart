@@ -28,8 +28,9 @@ MacOSOptions macOptions(String service) => MacOSOptions(
 
 /// Options that select a separate store on the current platform.
 CrossvaultConfig storeConfig(String name) => CrossvaultConfig(
-      ios: IOSOptions(service: 'crossvault.it.$name'),
-      macos: macOptions('crossvault.it.$name'),
+      ios: IOSOptions(
+          service: 'io.alexmelnyk.crossvault.integration_test.$name'),
+      macos: macOptions('io.alexmelnyk.crossvault.integration_test.$name'),
       android: AndroidOptions(sharedPreferencesName: 'crossvault_it_$name'),
       windows: WindowsOptions(prefix: 'crossvault_it_$name'),
       web: WebOptions(prefix: 'crossvault_it_$name'),
@@ -171,10 +172,15 @@ void main() {
       ios: const IOSOptions(service: 'flutter_secure_storage_service'),
       macos: macOptions('flutter_secure_storage_service'),
     );
-    await vault.setValue('crossvault.it.fss', 'v', config: legacy);
-    expect(await vault.getValue('crossvault.it.fss', config: main), isNull);
-    expect(await vault.getValue('crossvault.it.fss', config: legacy), 'v');
-    await vault.deleteValue('crossvault.it.fss', config: legacy);
+    // flutter_secure_storage's service is shared with real apps on a
+    // developer Mac: use a key of our own and delete only that key.
+    try {
+      await vault.setValue(darwin.fssKey, 'v', config: legacy);
+      expect(await vault.getValue(darwin.fssKey, config: main), isNull);
+      expect(await vault.getValue(darwin.fssKey, config: legacy), 'v');
+    } finally {
+      await vault.deleteValue(darwin.fssKey, config: legacy);
+    }
   });
 
   testWidgets('iOS/macOS: sync with ThisDeviceOnly is rejected',

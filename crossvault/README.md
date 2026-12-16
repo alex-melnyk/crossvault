@@ -81,7 +81,7 @@ Every method throws only `CrossvaultException`. `getValue` returns `null`
 only when the key does not exist: a value that exists but cannot be read
 throws, so the app never mistakes "locked" or "broken" for "missing".
 
-<p align="center"><img src="https://raw.githubusercontent.com/alex-melnyk/crossvault/main/crossvault/doc/read-results.svg" alt="What getValue returns: null when the key is missing; the value when it can be read; deviceLocked when the device is locked (the value is still there, retry later); keystoreUnavailable or unsupported when the store is not available; keyInvalidated when the key is gone (the value is gone, sign in again); dataCorrupted when the value cannot be decrypted or decoded."/></p>
+<p align="center"><img src="https://raw.githubusercontent.com/alex-melnyk/crossvault/main/crossvault/doc/read-results.svg" width="440" alt="What getValue returns: null when the key is missing; the value when it can be read; deviceLocked when the device is locked (the value is still there, retry later); keystoreUnavailable or unsupported when the store is not available; keyInvalidated when the key is gone (the value is gone, sign in again); dataCorrupted when the value cannot be decrypted or decoded."/></p>
 
 <details>
 <summary>Diagram source (Mermaid)</summary>

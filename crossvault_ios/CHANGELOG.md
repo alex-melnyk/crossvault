@@ -1,3 +1,14 @@
+## 2.2.0
+
+* `requireAuthentication` (#20): protected items get a `SecAccessControl`
+  (`.userPresence` or `.biometryCurrentSet`) and the marker
+  `kSecAttrDescription = crossvault:<level>`. Reads prompt with the
+  `AuthenticationPrompt` reason and cancel label, once per `readAll`;
+  `existsKey`, `deleteValue` and `deleteAll` never prompt.
+* `authenticationAvailability` through `LAContext.canEvaluatePolicy`.
+* Links LocalAuthentication. Apps need `NSFaceIDUsageDescription`.
+* Requires crossvault_platform_interface 2.2.0.
+
 ## 2.0.0
 
 * **Breaking:** requires crossvault_platform_interface 2.0.0; the Dart class

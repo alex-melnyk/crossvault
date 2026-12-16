@@ -1,3 +1,20 @@
+## 2.2.0
+
+* `CrossvaultAuthentication`, `AuthenticationPrompt` and
+  `AuthenticationAvailability` (#20).
+* `CrossvaultOptions` (so every platform's options) and `CrossvaultConfig`
+  have `requireAuthentication` and `authenticationPrompt`; the config's
+  values apply to every platform, a platform's own values win. iOS, macOS,
+  Android and Windows options send them as `requireAuthentication`,
+  `promptTitle`, `promptSubtitle`, `promptReason` and `promptCancel`.
+* Validation: `requireAuthentication` with `synchronizable`, the macOS file
+  keychain, or the 1.x Android and Windows backends is `invalidArgument`.
+* `CrossvaultPlatform.authenticationAvailability()` (method
+  `authenticationAvailability`); the default implementation returns
+  `none`, so existing implementations keep compiling.
+* `FakeCrossvaultPlatform` simulates protected values: `availability`,
+  `authenticate`, `prompts`.
+
 ## 2.1.0
 
 * `WebOptions` (`prefix`, the store namespace) and `CrossvaultConfig.web`

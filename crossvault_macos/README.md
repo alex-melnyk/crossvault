@@ -122,6 +122,23 @@ If your app used its `usesDataProtectionKeychain: false`, add
 `useDataProtectionKeychain: false` too, or keep the default and let
 crossvault move the items.
 
+## Require authentication
+
+`requireAuthentication` (2.2.0) stores the item with a
+`SecAccessControl`: `.userPresence` for `biometricOrDeviceCredential`
+(Touch ID or the login password), `.biometryCurrentSet` for
+`biometricOnly` (enrolled fingerprints only; a change makes the item
+unreadable, reported as `keyInvalidated`).
+
+- Needs the data-protection keychain (`useDataProtectionKeychain: true`,
+  the default) and a signed app; the file keychain throws
+  `invalidArgument`. Not with `synchronizable: true` either.
+- Protected writes do not prompt. `getValue` and `readAll` prompt, with
+  `AuthenticationPrompt.reason` and `cancelLabel`; one prompt covers a
+  whole `readAll`. `existsKey`, `deleteValue` and `deleteAll` never prompt.
+- `authenticationAvailability()` uses `LAContext.canEvaluatePolicy` and
+  never prompts.
+
 ## Errors
 
 Same mapping as iOS (see the [crossvault_ios README][4]); on macOS

@@ -46,6 +46,15 @@ class CrossvaultLinux extends MethodChannelCrossvault {
     CrossvaultOptions? options,
   }) async {
     final arguments = _arguments(key: key, options: options);
+    final requirement = resolveOptions(options).requireAuthentication;
+    if (requirement.isRequired) {
+      throw CrossvaultException(
+        CrossvaultErrorCode.unsupported,
+        message: 'requireAuthentication (${requirement.name}) is not '
+            'supported on Linux: the Secret Service has no per-item user '
+            'authentication. The value was not stored.',
+      );
+    }
     await _invoke<void>(CrossvaultChannel.setValue, {
       ...arguments,
       CrossvaultChannel.argValue: Uint8List.fromList(utf8.encode(value)),
@@ -77,6 +86,16 @@ class CrossvaultLinux extends MethodChannelCrossvault {
       }
     }
     return result;
+  }
+
+  /// Always [AuthenticationAvailability.none]: Linux has no user
+  /// authentication for stored values.
+  @override
+  Future<AuthenticationAvailability> authenticationAvailability({
+    CrossvaultOptions? options,
+  }) async {
+    CrossvaultPlatform.validateArguments(options: resolveOptions(options));
+    return AuthenticationAvailability.none;
   }
 
   Map<String, Object?> _arguments({

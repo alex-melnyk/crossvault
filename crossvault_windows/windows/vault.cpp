@@ -48,8 +48,10 @@ struct FileContext {
   FileContext(const FileContext&) = delete;
   FileContext& operator=(const FileContext&) = delete;
 
-  // Seals a value for this store (TPM-wrapped when use_tpm).
-  Envelope Seal(const std::string& key, const std::string& value) {
+  // Seals a value for this store: TPM-wrapped when use_tpm, then sealed
+  // with the Windows Hello key when `protect`.
+  Envelope Seal(const std::string& key, const std::string& value,
+                bool protect) {
     Envelope envelope;
     envelope.key = key;
     if (options.use_tpm) {
@@ -58,13 +60,47 @@ struct FileContext {
     } else {
       envelope.payload = value;
     }
+    if (protect) {
+      envelope.hello_wrapped = true;
+      envelope.payload = internal::HelloWrap(Hello(true), key, envelope.payload);
+    }
     return envelope;
   }
 
-  // Opens a stored envelope, whatever use_tpm says now.
+  // Opens a stored envelope, whatever use_tpm and require_authentication
+  // say now.
   std::string Open(const Envelope& envelope) {
-    if (!envelope.tpm_wrapped) return envelope.payload;
-    return Tpm(false).Unwrap(envelope.key, envelope.payload);
+    if (!envelope.hello_wrapped) return OpenInner(envelope, envelope.payload);
+    // A truncated payload fails before the prompt.
+    internal::HelloKeyIdOf(envelope.payload);
+    std::string inner =
+        internal::HelloUnwrap(Hello(false), envelope.key, envelope.payload);
+    internal::ScopedWipe wipe_inner(inner);
+    return OpenInner(envelope, inner);
+  }
+
+  std::string OpenInner(const Envelope& envelope, const std::string& inner) {
+    if (!envelope.tpm_wrapped) return inner;
+    return Tpm(false).Unwrap(envelope.key, inner);
+  }
+
+  // The store's Windows Hello secret: one prompt per operation. A failure
+  // is kept, so a readAll never prompts twice.
+  const HelloSecret& Hello(bool create) {
+    if (hello_secret) return *hello_secret;
+    if (hello_error) throw *hello_error;
+    if (options.hello == nullptr) {
+      throw MakeError(error_code::kKeystoreUnavailable,
+                      "Windows Hello is not available to this call.");
+    }
+    try {
+      hello_secret = options.hello->Unlock(HelloKeyName(options),
+                                           HelloChallenge(options), create);
+    } catch (const VaultError& error) {
+      hello_error = error;
+      throw;
+    }
+    return *hello_secret;
   }
 
   TpmKey& Tpm(bool create) {
@@ -78,7 +114,7 @@ struct FileContext {
   // Copies a 1.x value into the file store, reads it back, then deletes the
   // credential. The credential stays when anything before the delete fails.
   void Migrate(const std::string& key, const std::string& value) {
-    files.Write(Seal(key, value));
+    files.Write(Seal(key, value, /*protect=*/false));
     std::optional<Envelope> stored = files.Read(key);
     if (!stored || Open(*stored) != value) {
       files.Remove(key);
@@ -103,6 +139,8 @@ struct FileContext {
   CredentialStore credentials;
   std::unique_ptr<TpmKey> tpm;
   bool tpm_created = false;
+  std::optional<HelloSecret> hello_secret;
+  std::optional<VaultError> hello_error;
 };
 
 [[noreturn]] void ThrowUnreadable(std::vector<std::string> keys,
@@ -126,9 +164,12 @@ struct FileContext {
   throw error;
 }
 
+// Errors that say nothing about the stored data: they fail the whole call.
 bool IsTransient(const VaultError& error) {
   return error.code == error_code::kKeystoreUnavailable ||
-         error.code == error_code::kUnknown;
+         error.code == error_code::kUnknown ||
+         error.code == error_code::kAuthFailed ||
+         error.code == error_code::kNeedsHello;
 }
 
 }  // namespace
@@ -162,6 +203,11 @@ void ValidateOptions(const StoreOptions& options) {
   if (options.backend == Backend::kCredentialManager && options.use_tpm) {
     throw MakeError(error_code::kUnsupported,
                     "useTPM needs WindowsStorageBackend.dpapiFile.");
+  }
+  if (options.backend == Backend::kCredentialManager &&
+      options.require_authentication) {
+    throw MakeError(error_code::kInvalidArgument,
+                    "requireAuthentication needs WindowsStorageBackend.dpapiFile.");
   }
 }
 
@@ -211,7 +257,7 @@ void SetValue(const StoreOptions& options, const std::string& key,
                         std::to_string(kMaxValueBytes) + " bytes.");
   }
   FileContext store(options);
-  store.files.Write(store.Seal(key, value));
+  store.files.Write(store.Seal(key, value, options.require_authentication));
   if (store.migrate()) {
     try {
       // A 1.x copy of this key is stale now; do not leave the old secret.

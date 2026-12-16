@@ -175,6 +175,20 @@ std::string WideToUtf8(const std::wstring& wide, const char* code_on_error) {
   return utf8;
 }
 
+std::string Sha256(const std::string& data) {
+  std::string digest(32, '\0');
+  const NTSTATUS status = BCryptHash(
+      BCRYPT_SHA256_ALG_HANDLE, nullptr, 0,
+      reinterpret_cast<PUCHAR>(const_cast<char*>(data.data())),
+      static_cast<ULONG>(data.size()), reinterpret_cast<PUCHAR>(digest.data()),
+      static_cast<ULONG>(digest.size()));
+  if (!BCRYPT_SUCCESS(status)) {
+    throw StatusError(error_code::kUnknown, "SHA-256 failed", status,
+                      native_type::kNtStatus);
+  }
+  return digest;
+}
+
 std::string Sha256Hex(const std::string& data) {
   unsigned char digest[32];
   const NTSTATUS status = BCryptHash(
@@ -218,7 +232,8 @@ std::string EncodeEnvelope(const Envelope& envelope) {
   bytes.reserve(10 + envelope.key.size() + envelope.payload.size());
   bytes.append("CVLT", 4);
   bytes.push_back(static_cast<char>(kEnvelopeVersion));
-  bytes.push_back(static_cast<char>(envelope.tpm_wrapped ? kFlagTpmWrapped : 0));
+  bytes.push_back(static_cast<char>((envelope.tpm_wrapped ? kFlagTpmWrapped : 0) |
+                                   (envelope.hello_wrapped ? kFlagHelloWrapped : 0)));
   for (int i = 0; i < 4; ++i) {
     bytes.push_back(static_cast<char>((key_length >> (8 * i)) & 0xFF));
   }
@@ -240,7 +255,7 @@ Envelope DecodeEnvelope(const std::string& bytes) {
                         "; it was written by a newer crossvault.");
   }
   const unsigned char flags = static_cast<unsigned char>(bytes[5]);
-  if ((flags & ~kFlagTpmWrapped) != 0) {
+  if ((flags & ~(kFlagTpmWrapped | kFlagHelloWrapped)) != 0) {
     throw MakeError(error_code::kDataCorrupted,
                     "Stored item has unknown flags.");
   }
@@ -255,6 +270,7 @@ Envelope DecodeEnvelope(const std::string& bytes) {
   }
   Envelope envelope;
   envelope.tpm_wrapped = (flags & kFlagTpmWrapped) != 0;
+  envelope.hello_wrapped = (flags & kFlagHelloWrapped) != 0;
   envelope.key = bytes.substr(10, key_length);
   envelope.payload = bytes.substr(10 + key_length);
   return envelope;

@@ -118,3 +118,57 @@ internal class FakeLegacy(entries: Map<String, String>? = null) : LegacySource {
         file = null
     }
 }
+
+/** Software keys standing in for the auth-bound Keystore keys. */
+internal class FakeAuthKeys : AuthKeys {
+    val keys = HashMap<AuthLevel, SecretKey>()
+    /** Levels whose key behaves like a permanently invalidated one. */
+    val invalidated = HashSet<AuthLevel>()
+    var created = 0
+
+    override fun exists(level: AuthLevel) = keys.containsKey(level)
+
+    override fun create(level: AuthLevel) {
+        created++
+        invalidated.remove(level)
+        keys[level] = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    }
+
+    override fun delete(level: AuthLevel) {
+        keys.remove(level)
+        invalidated.remove(level)
+    }
+
+    private fun key(level: AuthLevel): SecretKey {
+        if (level in invalidated) throw java.security.UnrecoverableKeyException("invalidated")
+        return keys[level] ?: throw KeyStoreException("no key")
+    }
+
+    override fun wrapCipher(level: AuthLevel): Cipher =
+        Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key(level)) }
+
+    override fun unwrapCipher(level: AuthLevel, iv: ByteArray): Cipher =
+        Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.DECRYPT_MODE, key(level), GCMParameterSpec(128, iv))
+        }
+}
+
+/** Records prompts and answers them as configured. */
+internal class FakeAuthenticator : Authenticator {
+    /** Thrown by [check] (no activity, not enrolled, ...). */
+    var checkError: CrossvaultError? = null
+    /** Thrown by [authenticate] instead of approving (cancel, failure). */
+    var promptError: CrossvaultError? = null
+    val prompts = ArrayList<Pair<AuthLevel, PromptTexts>>()
+
+    override fun check(level: AuthLevel) {
+        checkError?.let { throw it }
+    }
+
+    override fun authenticate(cipher: Cipher, level: AuthLevel, texts: PromptTexts): Cipher {
+        check(level)
+        prompts.add(level to texts)
+        promptError?.let { throw it }
+        return cipher
+    }
+}

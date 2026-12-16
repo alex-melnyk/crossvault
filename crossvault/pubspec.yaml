@@ -1,6 +1,6 @@
 name: crossvault
 description: "Secure storage for Flutter on iOS, macOS, Android, Windows, Linux and web: Keychain, Keystore, DPAPI, libsecret, Web Crypto. Device-only by default."
-version: 2.1.0
+version: 2.2.0
 homepage: https://github.com/alex-melnyk/crossvault
 repository: https://github.com/alex-melnyk/crossvault/tree/main/crossvault
 issue_tracker: https://github.com/alex-melnyk/crossvault/issues
@@ -28,13 +28,13 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  crossvault_platform_interface: ^2.1.0
-  crossvault_android: ^2.0.0
-  crossvault_ios: ^2.0.0
-  crossvault_macos: ^2.0.0
-  crossvault_windows: ^2.0.0
-  crossvault_web: ^2.1.0
-  crossvault_linux: ^2.1.0
+  crossvault_platform_interface: ^2.2.0
+  crossvault_android: ^2.2.0
+  crossvault_ios: ^2.2.0
+  crossvault_macos: ^2.2.0
+  crossvault_windows: ^2.2.0
+  crossvault_web: ^2.2.0
+  crossvault_linux: ^2.2.0
 
 dev_dependencies:
   flutter_test:

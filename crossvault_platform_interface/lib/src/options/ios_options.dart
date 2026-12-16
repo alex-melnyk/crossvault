@@ -1,5 +1,6 @@
 import 'package:crossvault_platform_interface/src/channel_contract.dart';
 import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
+import 'package:crossvault_platform_interface/src/options/authentication.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:crossvault_platform_interface/src/options/ios_accessibility.dart';
 
@@ -16,6 +17,8 @@ import 'package:crossvault_platform_interface/src/options/ios_accessibility.dart
 /// | [accessGroup] | `null` (the app's default access group) |
 /// | [accessibility] | [IOSAccessibility.afterFirstUnlockThisDeviceOnly] |
 /// | [synchronizable] | `false` |
+/// | [requireAuthentication] | [CrossvaultAuthentication.none] |
+/// | [authenticationPrompt] | `null` (the [AuthenticationPrompt] defaults) |
 ///
 /// To read items written by `flutter_secure_storage`, use
 /// `service: 'flutter_secure_storage_service'` and the same access group.
@@ -26,6 +29,8 @@ class IOSOptions extends CrossvaultOptions {
     this.accessGroup,
     bool? synchronizable,
     IOSAccessibility? accessibility,
+    super.requireAuthentication,
+    super.authenticationPrompt,
   })  : _service = service,
         _synchronizable = synchronizable,
         _accessibility = accessibility;
@@ -72,6 +77,9 @@ class IOSOptions extends CrossvaultOptions {
       accessGroup: other.accessGroup ?? accessGroup,
       synchronizable: other._synchronizable ?? _synchronizable,
       accessibility: other._accessibility ?? _accessibility,
+      requireAuthentication:
+          other.requireAuthenticationIfSet ?? requireAuthenticationIfSet,
+      authenticationPrompt: mergePrompt(other),
     );
   }
 
@@ -81,6 +89,7 @@ class IOSOptions extends CrossvaultOptions {
         CrossvaultChannel.argAccessGroup: accessGroup,
         CrossvaultChannel.argAccessibility: accessibility.name,
         CrossvaultChannel.argSynchronizable: synchronizable,
+        ...authenticationArguments(),
       };
 
   @override
@@ -98,6 +107,13 @@ class IOSOptions extends CrossvaultOptions {
             '${accessibility.name}.',
       );
     }
+    if (synchronizable && requireAuthentication.isRequired) {
+      throw const CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'IOSOptions.synchronizable cannot be combined with '
+            'requireAuthentication: protected items never sync.',
+      );
+    }
   }
 
   @override
@@ -106,14 +122,20 @@ class IOSOptions extends CrossvaultOptions {
       other.service == service &&
       other.accessGroup == accessGroup &&
       other.synchronizable == synchronizable &&
-      other.accessibility == accessibility;
+      other.accessibility == accessibility &&
+      authenticationEquals(other);
 
   @override
-  int get hashCode =>
-      Object.hash(service, accessGroup, synchronizable, accessibility);
+  int get hashCode => Object.hash(
+        service,
+        accessGroup,
+        synchronizable,
+        accessibility,
+        authenticationHashCode,
+      );
 
   @override
   String toString() => 'IOSOptions(service: $service, '
       'accessGroup: $accessGroup, synchronizable: $synchronizable, '
-      'accessibility: ${accessibility.name})';
+      'accessibility: ${accessibility.name}$authenticationToString)';
 }

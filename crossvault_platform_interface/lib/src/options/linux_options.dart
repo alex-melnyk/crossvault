@@ -1,5 +1,6 @@
 import 'package:crossvault_platform_interface/src/channel_contract.dart';
 import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
+import 'package:crossvault_platform_interface/src/options/authentication.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 
 /// Options for Linux (Secret Service through libsecret).
@@ -15,6 +16,7 @@ import 'package:crossvault_platform_interface/src/options/crossvault_options.dar
 /// |---|---|
 /// | [prefix] | `null`: the application ID (`GApplication`), else the program name |
 /// | [collection] | `default` ([defaultCollection], the user's default keyring) |
+/// | [requireAuthentication] | [CrossvaultAuthentication.none]; any other value makes `setValue` throw `unsupported` |
 ///
 /// The Secret Service is shared by every application of the user. Without a
 /// [prefix], each app gets its own store from its application ID, so
@@ -24,6 +26,8 @@ class LinuxOptions extends CrossvaultOptions {
   const LinuxOptions({
     this.prefix,
     String? collection,
+    super.requireAuthentication,
+    super.authenticationPrompt,
   }) : _collection = collection;
 
   /// Collection alias used when none is given: the user's default keyring.
@@ -53,6 +57,9 @@ class LinuxOptions extends CrossvaultOptions {
     return LinuxOptions(
       prefix: other.prefix ?? prefix,
       collection: other._collection ?? _collection,
+      requireAuthentication:
+          other.requireAuthenticationIfSet ?? requireAuthenticationIfSet,
+      authenticationPrompt: mergePrompt(other),
     );
   }
 
@@ -91,11 +98,13 @@ class LinuxOptions extends CrossvaultOptions {
   bool operator ==(Object other) =>
       other is LinuxOptions &&
       other.prefix == prefix &&
-      other.collection == collection;
+      other.collection == collection &&
+      authenticationEquals(other);
 
   @override
-  int get hashCode => Object.hash(prefix, collection);
+  int get hashCode => Object.hash(prefix, collection, authenticationHashCode);
 
   @override
-  String toString() => 'LinuxOptions(prefix: $prefix, collection: $collection)';
+  String toString() => 'LinuxOptions(prefix: $prefix, '
+      'collection: $collection$authenticationToString)';
 }

@@ -112,6 +112,32 @@ when a copy of the user's profile and password must not be enough to
 decrypt the values on another PC. Do not use it for values you cannot
 recreate if the TPM is cleared or the PC is replaced.
 
+## Require authentication
+
+`requireAuthentication: biometricOrDeviceCredential` (2.2.0) seals the
+value with a key derived from the store's Windows Hello key
+(`KeyCredentialManager`): a fixed challenge signed by the Hello key, which
+needs the user's PIN, face or fingerprint, and is never stored. Layout:
+[STORAGE_LAYOUT.md](../crossvault/STORAGE_LAYOUT.md).
+
+- The user must have set up Windows Hello (Settings > Accounts > Sign-in
+  options). Without it, `setValue` throws `keystoreUnavailable` and stores
+  nothing; there is no fallback.
+- `biometricOnly` throws `unsupported`: Windows Hello always allows the PIN.
+- Both `getValue`/`readAll` and protected `setValue` show the Windows Hello
+  dialog; `readAll` shows it once. The first protected write of a store also
+  creates its Hello key, which can show one more dialog. `existsKey`,
+  `deleteValue` and `deleteAll` never prompt.
+- Windows shows its own text; `AuthenticationPrompt` is not used.
+- A Windows Hello reset deletes the key: the values read as
+  `keyInvalidated`; write them again.
+- Works with `useTPM` (the TPM payload is sealed inside). Not with the
+  `credentialManager` backend (`invalidArgument`).
+- The calls that prompt run on a worker thread, so the app's window stays
+  responsive.
+- `authenticationAvailability()` returns `deviceCredential` when Windows
+  Hello is set up, otherwise `none`; it never prompts.
+
 ## Errors
 
 Every failure is a `CrossvaultException`. `nativeStatus` carries the Win32

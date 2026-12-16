@@ -1,6 +1,6 @@
 name: crossvault_linux
 description: "Linux implementation of crossvault: values stored in the Secret Service (GNOME Keyring, KWallet) through libsecret."
-version: 2.1.0
+version: 2.2.0
 homepage: https://github.com/alex-melnyk/crossvault
 repository: https://github.com/alex-melnyk/crossvault/tree/main/crossvault_linux
 issue_tracker: https://github.com/alex-melnyk/crossvault/issues
@@ -27,7 +27,7 @@ flutter:
 dependencies:
   flutter:
     sdk: flutter
-  crossvault_platform_interface: ^2.1.0
+  crossvault_platform_interface: ^2.2.0
 
 dev_dependencies:
   flutter_test:

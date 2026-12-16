@@ -40,6 +40,9 @@ internal class StoreHolder(private val context: Context, val name: String) {
             cipher = KeystoreCipher(KeystoreCipher.aliasFor(name), hasStrongBox(context)),
             legacy = legacy,
             freeBytes = { context.dataDir.usableSpace },
+            authPrefs = context.getSharedPreferences(KeystoreStore.authFileName(name), Context.MODE_PRIVATE),
+            authKeys = KeystoreAuthKeys(name),
+            authenticator = BiometricAuthenticator(context),
         )
     }
 

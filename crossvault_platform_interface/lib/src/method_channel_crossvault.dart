@@ -1,6 +1,7 @@
 import 'package:crossvault_platform_interface/src/channel_contract.dart';
 import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
 import 'package:crossvault_platform_interface/src/crossvault_platform.dart';
+import 'package:crossvault_platform_interface/src/options/authentication.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -108,6 +109,17 @@ class MethodChannelCrossvault extends CrossvaultPlatform {
       hasPrefix: true,
       options: options,
     );
+  }
+
+  @override
+  Future<AuthenticationAvailability> authenticationAvailability({
+    CrossvaultOptions? options,
+  }) async {
+    final result = await _invoke<String>(
+      CrossvaultChannel.authenticationAvailability,
+      options: options,
+    );
+    return AuthenticationAvailability.fromWire(result);
   }
 
   /// Builds the argument map for a call. Visible for tests.

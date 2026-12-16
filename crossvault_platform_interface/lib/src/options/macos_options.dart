@@ -1,5 +1,6 @@
 import 'package:crossvault_platform_interface/src/channel_contract.dart';
 import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
+import 'package:crossvault_platform_interface/src/options/authentication.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:crossvault_platform_interface/src/options/macos_accessibility.dart';
 
@@ -18,6 +19,8 @@ import 'package:crossvault_platform_interface/src/options/macos_accessibility.da
 /// | [synchronizable] | `false` |
 /// | [useDataProtectionKeychain] | `true` |
 /// | [migrateFromFileKeychain] | `true` |
+/// | [requireAuthentication] | [CrossvaultAuthentication.none] (needs [useDataProtectionKeychain]) |
+/// | [authenticationPrompt] | `null` (the [AuthenticationPrompt] defaults) |
 ///
 /// The data-protection keychain needs a signed app with an application
 /// identifier (and `keychain-access-groups` when [accessGroup] is set).
@@ -33,6 +36,8 @@ class MacOSOptions extends CrossvaultOptions {
     MacOSAccessibility? accessibility,
     bool? useDataProtectionKeychain,
     bool? migrateFromFileKeychain,
+    super.requireAuthentication,
+    super.authenticationPrompt,
   })  : _service = service,
         _synchronizable = synchronizable,
         _accessibility = accessibility,
@@ -91,6 +96,9 @@ class MacOSOptions extends CrossvaultOptions {
           other._useDataProtectionKeychain ?? _useDataProtectionKeychain,
       migrateFromFileKeychain:
           other._migrateFromFileKeychain ?? _migrateFromFileKeychain,
+      requireAuthentication:
+          other.requireAuthenticationIfSet ?? requireAuthenticationIfSet,
+      authenticationPrompt: mergePrompt(other),
     );
   }
 
@@ -103,6 +111,7 @@ class MacOSOptions extends CrossvaultOptions {
         CrossvaultChannel.argUseDataProtectionKeychain:
             useDataProtectionKeychain,
         CrossvaultChannel.argMigrateFromFileKeychain: migrateFromFileKeychain,
+        ...authenticationArguments(),
       };
 
   @override
@@ -127,6 +136,21 @@ class MacOSOptions extends CrossvaultOptions {
             'useDataProtectionKeychain.',
       );
     }
+    if (requireAuthentication.isRequired && synchronizable) {
+      throw const CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'MacOSOptions.synchronizable cannot be combined with '
+            'requireAuthentication: protected items never sync.',
+      );
+    }
+    if (requireAuthentication.isRequired && !useDataProtectionKeychain) {
+      throw const CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'MacOSOptions.requireAuthentication needs '
+            'useDataProtectionKeychain: the file-based keychain has no '
+            'biometric access control.',
+      );
+    }
   }
 
   @override
@@ -137,7 +161,8 @@ class MacOSOptions extends CrossvaultOptions {
       other.synchronizable == synchronizable &&
       other.accessibility == accessibility &&
       other.useDataProtectionKeychain == useDataProtectionKeychain &&
-      other.migrateFromFileKeychain == migrateFromFileKeychain;
+      other.migrateFromFileKeychain == migrateFromFileKeychain &&
+      authenticationEquals(other);
 
   @override
   int get hashCode => Object.hash(
@@ -147,6 +172,7 @@ class MacOSOptions extends CrossvaultOptions {
         accessibility,
         useDataProtectionKeychain,
         migrateFromFileKeychain,
+        authenticationHashCode,
       );
 
   @override
@@ -154,5 +180,6 @@ class MacOSOptions extends CrossvaultOptions {
       'accessGroup: $accessGroup, synchronizable: $synchronizable, '
       'accessibility: ${accessibility.name}, '
       'useDataProtectionKeychain: $useDataProtectionKeychain, '
-      'migrateFromFileKeychain: $migrateFromFileKeychain)';
+      'migrateFromFileKeychain: $migrateFromFileKeychain'
+      '$authenticationToString)';
 }

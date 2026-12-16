@@ -359,4 +359,41 @@ void main() {
     expect(CrossvaultWeb.databaseName('app'), 'crossvault:app');
     expect(kIsWeb, isTrue);
   });
+
+  test('requireAuthentication is unsupported and stores nothing', () async {
+    for (final requirement in [
+      CrossvaultAuthentication.biometricOrDeviceCredential,
+      CrossvaultAuthentication.biometricOnly,
+    ]) {
+      await expectLater(
+        vault.setValue(
+          'k',
+          'v',
+          options: WebOptions(
+            prefix: mainStore.prefix,
+            requireAuthentication: requirement,
+          ),
+        ),
+        throwsCode(CrossvaultErrorCode.unsupported),
+      );
+    }
+    expect(await vault.existsKey('k', options: mainStore), isFalse);
+    await vault.setValue(
+      'k',
+      'v',
+      options: WebOptions(
+        prefix: mainStore.prefix,
+        requireAuthentication: CrossvaultAuthentication.none,
+        authenticationPrompt: const AuthenticationPrompt(reason: 'r'),
+      ),
+    );
+    expect(await vault.getValue('k', options: mainStore), 'v');
+  });
+
+  test('authenticationAvailability is none', () async {
+    expect(
+      await vault.authenticationAvailability(options: mainStore),
+      AuthenticationAvailability.none,
+    );
+  });
 }

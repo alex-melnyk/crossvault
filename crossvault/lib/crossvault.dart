@@ -13,6 +13,9 @@ export 'package:crossvault_platform_interface/crossvault_platform_interface.dart
     show
         AndroidOptions,
         AndroidStorageBackend,
+        AuthenticationAvailability,
+        AuthenticationPrompt,
+        CrossvaultAuthentication,
         CrossvaultConfig,
         CrossvaultErrorCode,
         CrossvaultException,
@@ -146,6 +149,11 @@ class Crossvault {
   ///
   /// Throws [CrossvaultException] when the value exists but cannot be read;
   /// never returns `null` in that case.
+  ///
+  /// A protected value shows the system prompt, with the texts of
+  /// [CrossvaultConfig.authenticationPrompt]: a cancel or failure throws
+  /// [CrossvaultErrorCode.authFailed], an enrollment change that
+  /// invalidated it [CrossvaultErrorCode.keyInvalidated].
   Future<String?> getValue(String key, {CrossvaultConfig? config}) {
     final options = _resolveOptions(config);
     return _run((p) => p.getValue(key, options: options));
@@ -155,6 +163,14 @@ class Crossvault {
   ///
   /// Completes after the value is durably stored. The empty string is a
   /// valid value.
+  ///
+  /// With [CrossvaultConfig.requireAuthentication], the value is bound to
+  /// user authentication: later reads show the system prompt. Throws
+  /// [CrossvaultErrorCode.keystoreUnavailable] when the device cannot meet
+  /// the requirement (see [authenticationAvailability]) and
+  /// [CrossvaultErrorCode.unsupported] on Linux and the web. A write without
+  /// it replaces a protected value with a plain one. Android and Windows
+  /// prompt on protected writes; iOS and macOS do not.
   Future<void> setValue(String key, String value, {CrossvaultConfig? config}) {
     final options = _resolveOptions(config);
     return _run((p) => p.setValue(key, value, options: options));
@@ -171,6 +187,10 @@ class Crossvault {
   ///
   /// If any matching value cannot be read, throws [CrossvaultException]
   /// with [CrossvaultException.unreadableKeys]; nothing is dropped silently.
+  ///
+  /// Protected values are returned with the plain ones after one system
+  /// prompt (per protection level); a cancelled prompt throws
+  /// [CrossvaultErrorCode.authFailed] and returns nothing.
   Future<Map<String, String>> readAll({
     String? prefix,
     CrossvaultConfig? config,
@@ -188,5 +208,33 @@ class Crossvault {
   Future<void> deleteAll({String? prefix, CrossvaultConfig? config}) {
     final options = _resolveOptions(config);
     return _run((p) => p.deleteAll(prefix: prefix, options: options));
+  }
+
+  /// Which user authentication the device offers right now, so the app can
+  /// pick a [CrossvaultConfig.requireAuthentication] before writing. Never
+  /// prompts.
+  ///
+  /// ```dart
+  /// final level = await vault.authenticationAvailability();
+  /// if (level.supports(CrossvaultAuthentication.biometricOnly)) {
+  ///   await vault.setValue(
+  ///     'token',
+  ///     token,
+  ///     config: const CrossvaultConfig(
+  ///       requireAuthentication: CrossvaultAuthentication.biometricOnly,
+  ///     ),
+  ///   );
+  /// }
+  /// ```
+  ///
+  /// Linux and the web always answer [AuthenticationAvailability.none];
+  /// Windows answers [AuthenticationAvailability.deviceCredential] when
+  /// Windows Hello is set up (it cannot be limited to biometrics); macOS
+  /// answers [AuthenticationAvailability.none] for the file-based keychain.
+  Future<AuthenticationAvailability> authenticationAvailability({
+    CrossvaultConfig? config,
+  }) {
+    final options = _resolveOptions(config);
+    return _run((p) => p.authenticationAvailability(options: options));
   }
 }

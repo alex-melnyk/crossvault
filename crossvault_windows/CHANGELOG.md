@@ -1,3 +1,15 @@
+## 2.2.0
+
+* `requireAuthentication: biometricOrDeviceCredential` (#20): values are
+  sealed with a key derived from the store's Windows Hello key
+  (KeyCredentialManager); envelope flag bit 1, see STORAGE_LAYOUT.md.
+  Fails closed: no Windows Hello means `keystoreUnavailable`.
+  `biometricOnly` is `unsupported`.
+* Calls that need the Windows Hello dialog run on a worker thread;
+  everything else still runs on the platform thread.
+* `authenticationAvailability` through `KeyCredentialManager.IsSupportedAsync`.
+* Links windowsapp (C++/WinRT). Requires crossvault_platform_interface 2.2.0.
+
 ## 2.0.0
 
 * **Breaking:** requires crossvault_platform_interface 2.0.0; the Dart class

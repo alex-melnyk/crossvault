@@ -1,5 +1,6 @@
 import 'package:crossvault_platform_interface/src/channel_contract.dart';
 import 'package:crossvault_platform_interface/src/crossvault_exception.dart';
+import 'package:crossvault_platform_interface/src/options/authentication.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:crossvault_platform_interface/src/options/storage_backends.dart';
 
@@ -16,6 +17,8 @@ import 'package:crossvault_platform_interface/src/options/storage_backends.dart'
 /// | [resetOnError] | `false` (was `true` in 1.x) |
 /// | [backend] | [AndroidStorageBackend.keystore] |
 /// | [migrateFromEncryptedSharedPreferences] | `true` |
+/// | [requireAuthentication] | [CrossvaultAuthentication.none] ([backend] `keystore` only) |
+/// | [authenticationPrompt] | `null` (the [AuthenticationPrompt] defaults) |
 ///
 /// Exclude the store files from Auto Backup and device transfer; a restored
 /// file can never be decrypted because Keystore keys are not backed up.
@@ -26,6 +29,8 @@ class AndroidOptions extends CrossvaultOptions {
     bool? resetOnError,
     AndroidStorageBackend? backend,
     bool? migrateFromEncryptedSharedPreferences,
+    super.requireAuthentication,
+    super.authenticationPrompt,
   })  : _sharedPreferencesName = sharedPreferencesName,
         _resetOnError = resetOnError,
         _backend = backend,
@@ -78,6 +83,9 @@ class AndroidOptions extends CrossvaultOptions {
       migrateFromEncryptedSharedPreferences:
           other._migrateFromEncryptedSharedPreferences ??
               _migrateFromEncryptedSharedPreferences,
+      requireAuthentication:
+          other.requireAuthenticationIfSet ?? requireAuthenticationIfSet,
+      authenticationPrompt: mergePrompt(other),
     );
   }
 
@@ -88,6 +96,7 @@ class AndroidOptions extends CrossvaultOptions {
         CrossvaultChannel.argBackend: backend.name,
         CrossvaultChannel.argMigrateFromEncryptedSharedPreferences:
             migrateFromEncryptedSharedPreferences,
+        ...authenticationArguments(),
       };
 
   static final RegExp _validName = RegExp(r'^[A-Za-z0-9._-]+$');
@@ -102,6 +111,14 @@ class AndroidOptions extends CrossvaultOptions {
             'letters, digits, ".", "_" and "-".',
       );
     }
+    if (requireAuthentication.isRequired &&
+        backend != AndroidStorageBackend.keystore) {
+      throw const CrossvaultException(
+        CrossvaultErrorCode.invalidArgument,
+        message: 'AndroidOptions.requireAuthentication needs '
+            'AndroidStorageBackend.keystore.',
+      );
+    }
   }
 
   @override
@@ -111,7 +128,8 @@ class AndroidOptions extends CrossvaultOptions {
       other.resetOnError == resetOnError &&
       other.backend == backend &&
       other.migrateFromEncryptedSharedPreferences ==
-          migrateFromEncryptedSharedPreferences;
+          migrateFromEncryptedSharedPreferences &&
+      authenticationEquals(other);
 
   @override
   int get hashCode => Object.hash(
@@ -119,6 +137,7 @@ class AndroidOptions extends CrossvaultOptions {
         resetOnError,
         backend,
         migrateFromEncryptedSharedPreferences,
+        authenticationHashCode,
       );
 
   @override
@@ -126,5 +145,5 @@ class AndroidOptions extends CrossvaultOptions {
       'sharedPreferencesName: $sharedPreferencesName, '
       'resetOnError: $resetOnError, backend: ${backend.name}, '
       'migrateFromEncryptedSharedPreferences: '
-      '$migrateFromEncryptedSharedPreferences)';
+      '$migrateFromEncryptedSharedPreferences$authenticationToString)';
 }

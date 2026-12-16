@@ -7,11 +7,16 @@
 #include <flutter/plugin_registrar_windows.h>
 #include <flutter/standard_method_codec.h>
 
+#include <winrt/base.h>
+
 #include <cwctype>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 
+#include "hello_windows.h"
 #include "vault.h"
 #include "vault_internal.h"
 
@@ -34,6 +39,7 @@ constexpr char kArgMigrate[] = "migrateFromCredentialManager";
 constexpr char kArgStorageDirectory[] = "storageDirectory";
 constexpr char kArgPersist[] = "persist";
 constexpr char kArgUseTpm[] = "useTPM";
+constexpr char kArgRequireAuthentication[] = "requireAuthentication";
 
 const EncodableValue* Find(const EncodableMap& args, const char* name) {
   auto it = args.find(EncodableValue(name));
@@ -152,6 +158,71 @@ EncodableValue Details(const VaultError& error) {
   return EncodableValue(details);
 }
 
+// requireAuthentication: true for biometricOrDeviceCredential. Windows Hello
+// cannot insist on biometrics, so biometricOnly is unsupported for setValue;
+// other calls ignore the argument.
+bool ParseRequireAuthentication(const EncodableMap& args, bool writing) {
+  const std::string level =
+      OptionalString(args, kArgRequireAuthentication).value_or("none");
+  if (level == "none") return false;
+  if (level == "biometricOrDeviceCredential") return true;
+  if (level == "biometricOnly") {
+    if (!writing) return false;
+    throw MakeError(error_code::kUnsupported,
+                    "Windows Hello cannot require biometrics only; use "
+                    "CrossvaultAuthentication.biometricOrDeviceCredential.");
+  }
+  throw MakeError(error_code::kInvalidArgument,
+                  "Unknown requireAuthentication '" + level + "'.");
+}
+
+// Runs one storage call. `hello` unlocks protected values.
+EncodableValue Dispatch(const std::string& method, const EncodableMap& args,
+                        HelloProvider* hello) {
+  StoreOptions options = ParseOptions(args);
+  options.require_authentication =
+      ParseRequireAuthentication(args, method == "setValue");
+  options.hello = hello;
+  if (method == "existsKey") {
+    return EncodableValue(ExistsKey(options, RequiredString(args, kArgKey)));
+  }
+  if (method == "getValue") {
+    std::optional<std::string> value =
+        GetValue(options, RequiredString(args, kArgKey));
+    if (value) return EncodableValue(std::move(*value));
+    return EncodableValue();
+  }
+  if (method == "setValue") {
+    SetValue(options, RequiredString(args, kArgKey),
+             RequiredString(args, kArgValue));
+    return EncodableValue();
+  }
+  if (method == "deleteValue") {
+    DeleteValue(options, RequiredString(args, kArgKey));
+    return EncodableValue();
+  }
+  if (method == "readAll") {
+    EncodableMap map;
+    for (auto& [key, value] :
+         ReadAll(options, OptionalString(args, kArgKeyPrefix))) {
+      map[EncodableValue(key)] = EncodableValue(std::move(value));
+    }
+    return EncodableValue(std::move(map));
+  }
+  // deleteAll
+  DeleteAll(options, OptionalString(args, kArgKeyPrefix));
+  return EncodableValue();
+}
+
+bool IsStorageMethod(const std::string& method) {
+  return method == "existsKey" || method == "getValue" ||
+         method == "setValue" || method == "deleteValue" ||
+         method == "readAll" || method == "deleteAll";
+}
+
+constexpr UINT kAnswerMessage = WM_APP + 0x43;
+constexpr wchar_t kWindowClass[] = L"CrossvaultWindowsPluginMessages";
+
 }  // namespace
 
 // static
@@ -171,9 +242,68 @@ void CrossvaultWindowsPlugin::RegisterWithRegistrar(
   registrar->AddPlugin(std::move(plugin));
 }
 
-CrossvaultWindowsPlugin::CrossvaultWindowsPlugin() {}
+CrossvaultWindowsPlugin::CrossvaultWindowsPlugin() {
+  WNDCLASSEXW window_class{};
+  window_class.cbSize = sizeof(window_class);
+  window_class.lpfnWndProc = WindowProc;
+  window_class.hInstance = GetModuleHandleW(nullptr);
+  window_class.lpszClassName = kWindowClass;
+  RegisterClassExW(&window_class);  // fails harmlessly when registered
+  window_ = CreateWindowExW(0, kWindowClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE,
+                            nullptr, GetModuleHandleW(nullptr), nullptr);
+}
 
-CrossvaultWindowsPlugin::~CrossvaultWindowsPlugin() {}
+CrossvaultWindowsPlugin::~CrossvaultWindowsPlugin() {
+  if (window_ != nullptr) DestroyWindow(window_);
+}
+
+// static
+LRESULT CALLBACK CrossvaultWindowsPlugin::WindowProc(HWND window, UINT message,
+                                                     WPARAM wparam,
+                                                     LPARAM lparam) {
+  if (message == kAnswerMessage) {
+    std::unique_ptr<std::function<void()>> answer(
+        reinterpret_cast<std::function<void()>*>(lparam));
+    (*answer)();
+    return 0;
+  }
+  return DefWindowProcW(window, message, wparam, lparam);
+}
+
+void CrossvaultWindowsPlugin::RunOnWorker(
+    std::function<EncodableValue()> work, Result result) {
+  if (window_ == nullptr) {
+    result->Error(error_code::kKeystoreUnavailable,
+                  "Windows Hello needs a message window, which could not be "
+                  "created.");
+    return;
+  }
+  const HWND window = window_;
+  std::thread([work = std::move(work), result, window]() {
+    winrt::init_apartment(winrt::apartment_type::multi_threaded);
+    std::function<void()> answer;
+    try {
+      EncodableValue value = work();
+      answer = [result, value = std::move(value)]() { result->Success(value); };
+    } catch (const VaultError& error) {
+      VaultError reported = error;
+      if (reported.code == error_code::kNeedsHello) {
+        reported.code = error_code::kUnknown;
+      }
+      answer = [result, reported]() {
+        result->Error(reported.code, reported.message, Details(reported));
+      };
+    }
+    auto* posted = new std::function<void()>(std::move(answer));
+    if (!PostMessageW(window, kAnswerMessage, 0,
+                      reinterpret_cast<LPARAM>(posted))) {
+      // The plugin is gone (engine shutdown): nobody can be answered.
+      // Leaked on purpose: destroying an unanswered result off the platform
+      // thread would touch the engine.
+    }
+    winrt::uninit_apartment();
+  }).detach();
+}
 
 void CrossvaultWindowsPlugin::HandleMethodCall(
     const flutter::MethodCall<EncodableValue>& method_call,
@@ -184,42 +314,30 @@ void CrossvaultWindowsPlugin::HandleMethodCall(
     if (args == nullptr) {
       throw MakeError(error_code::kInvalidArgument, "Arguments must be a map.");
     }
-    if (method == "existsKey") {
-      const StoreOptions options = ParseOptions(*args);
-      result->Success(
-          EncodableValue(ExistsKey(options, RequiredString(*args, kArgKey))));
-    } else if (method == "getValue") {
-      const StoreOptions options = ParseOptions(*args);
-      std::optional<std::string> value =
-          GetValue(options, RequiredString(*args, kArgKey));
-      if (value) {
-        result->Success(EncodableValue(std::move(*value)));
-      } else {
-        result->Success();
-      }
-    } else if (method == "setValue") {
-      const StoreOptions options = ParseOptions(*args);
-      SetValue(options, RequiredString(*args, kArgKey),
-               RequiredString(*args, kArgValue));
-      result->Success();
-    } else if (method == "deleteValue") {
-      const StoreOptions options = ParseOptions(*args);
-      DeleteValue(options, RequiredString(*args, kArgKey));
-      result->Success();
-    } else if (method == "readAll") {
-      const StoreOptions options = ParseOptions(*args);
-      EncodableMap map;
-      for (auto& [key, value] :
-           ReadAll(options, OptionalString(*args, kArgKeyPrefix))) {
-        map[EncodableValue(key)] = EncodableValue(std::move(value));
-      }
-      result->Success(EncodableValue(std::move(map)));
-    } else if (method == "deleteAll") {
-      const StoreOptions options = ParseOptions(*args);
-      DeleteAll(options, OptionalString(*args, kArgKeyPrefix));
-      result->Success();
-    } else {
+    if (method == "authenticationAvailability") {
+      ParseOptions(*args);
+      RunOnWorker([]() { return EncodableValue(HelloAvailability()); },
+                  Result(std::move(result)));
+      return;
+    }
+    if (!IsStorageMethod(method)) {
       result->NotImplemented();
+      return;
+    }
+    DeferredHelloProvider deferred;
+    try {
+      result->Success(Dispatch(method, *args, &deferred));
+    } catch (const VaultError& error) {
+      if (error.code != error_code::kNeedsHello) throw;
+      // A protected value: again on a worker, which can wait for the
+      // prompt. The call is repeated from the start; it changed nothing
+      // that the repeat does not redo.
+      RunOnWorker(
+          [method, args = *args]() {
+            WindowsHelloProvider hello;
+            return Dispatch(method, args, &hello);
+          },
+          Result(std::move(result)));
     }
   } catch (const VaultError& error) {
     result->Error(error.code, error.message, Details(error));

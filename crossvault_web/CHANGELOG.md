@@ -1,3 +1,9 @@
+## 2.2.0
+
+* `setValue` with `requireAuthentication` throws `unsupported` and stores
+  nothing; `authenticationAvailability` returns `none` (#20).
+* Requires crossvault_platform_interface 2.2.0.
+
 ## 2.1.0
 
 * Initial release: the web implementation of crossvault (#18).

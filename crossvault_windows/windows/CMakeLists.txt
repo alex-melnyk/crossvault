@@ -20,19 +20,23 @@ set(PLUGIN_NAME "crossvault_windows_plugin")
 list(APPEND PLUGIN_SOURCES
   "crossvault_windows_plugin.cpp"
   "crossvault_windows_plugin.h"
+  "hello_windows.cpp"
+  "hello_windows.h"
   "vault.cpp"
   "vault.h"
   "vault_credential_store.cpp"
   "vault_file_store.cpp"
+  "vault_hello.cpp"
   "vault_internal.h"
   "vault_tpm.cpp"
   "vault_util.cpp"
 )
 
 # Windows libraries: Credential Manager (advapi32), DPAPI (crypt32), CNG
-# (bcrypt, ncrypt), known folders (shell32, ole32), version resource.
+# (bcrypt, ncrypt), known folders (shell32, ole32), version resource,
+# Windows Hello through C++/WinRT (windowsapp).
 set(CROSSVAULT_SYSTEM_LIBRARIES
-  advapi32 bcrypt crypt32 ncrypt ole32 shell32 version)
+  advapi32 bcrypt crypt32 ncrypt ole32 shell32 version windowsapp)
 
 # Define the plugin library target. Its name must not be changed (see comment
 # on PLUGIN_NAME above).

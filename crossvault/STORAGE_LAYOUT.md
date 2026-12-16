@@ -50,6 +50,21 @@ Rules:
   `readAll` includes (and moves) such items; `deleteValue` and `deleteAll`
   delete them from both keychains.
 
+Protected items (`requireAuthentication`, 2.2.0):
+
+| Attribute | Value |
+|---|---|
+| `kSecAttrAccessControl` | `SecAccessControlCreateWithFlags` with the configured accessibility class and `.userPresence` (`biometricOrDeviceCredential`) or `.biometryCurrentSet` (`biometricOnly`), instead of `kSecAttrAccessible` |
+| `kSecAttrDescription` | `crossvault:biometricOrDeviceCredential` or `crossvault:biometricOnly`; crossvault reads it to tell a protected item from a plain one without a prompt |
+| `kSecAttrSynchronizable` | `false` (sync is rejected with `invalidArgument`) |
+
+Only the data-protection keychain holds protected items (the macOS file
+keychain is rejected). Queries that must not prompt (`existsKey`,
+`deleteValue`, `deleteAll`, listing for `readAll`) use an `LAContext` with
+`interactionNotAllowed`. A marked item whose data the keychain no longer
+returns (`.biometryCurrentSet` after a biometric change) is reported as
+`keyInvalidated`.
+
 Reading from Swift:
 
 ```swift
@@ -93,6 +108,25 @@ without a prefix also deletes the Keystore key (and the legacy file); a
 store that has entries but no key is reported as `keyInvalidated` and never
 gets a new key until it is emptied.
 
+Protected entries (`requireAuthentication`, 2.2.0) live in the same data
+file, next to plain ones:
+
+| Item | Value |
+|---|---|
+| Entry value | Base64 of `level ‖ data key id (4) ‖ IV (12) ‖ ciphertext ‖ GCM tag (16)`; `level` is `0x02` (`biometricOrDeviceCredential`) or `0x03` (`biometricOnly`) |
+| Cipher | `AES/GCM/NoPadding` with the level's data key, AAD = `level ‖ the key as UTF-8` |
+| Data key | 32 random bytes per store and level |
+| Key file | private `SharedPreferences` named `<sharedPreferencesName>_v2_auth`; entry `biometricOrDeviceCredential` / `biometricOnly` = Base64 of `0x01 ‖ data key id (4) ‖ IV (12) ‖ wrapped data key ‖ GCM tag (16)` |
+| Keystore key | alias `crossvault:<sharedPreferencesName>:<level>`; AES-256-GCM, user authentication required for every use (`setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)` from API 30; biometric only before), invalidated by a new biometric enrollment for `biometricOnly`; it wraps the data key |
+
+Unwrapping the data key is the one step that needs BiometricPrompt (with a
+`CryptoObject`), so a read, a protected write or a whole `readAll` shows at
+most one prompt per level. When the Keystore key is invalidated, the
+level's entries read as `keyInvalidated` and the next protected write
+starts a new key and data key (new id); `resetOnError` then deletes only
+that level's entries and keys. `deleteAll()` without a prefix also deletes
+the key file and both Keystore keys.
+
 Key names are stored in clear text in the data file. Do not put personal
 data in keys.
 
@@ -125,10 +159,10 @@ Envelope (all integers little-endian):
 |---|---|---|
 | 0 | 4 | magic `CVLT` (ASCII) |
 | 4 | 1 | format version, `0x01` |
-| 5 | 1 | flags; bit 0 = value is TPM-wrapped; other bits are 0 |
+| 5 | 1 | flags; bit 0 = value is TPM-wrapped; bit 1 = sealed with Windows Hello; other bits are 0 |
 | 6 | 4 | key length *n* in bytes |
 | 10 | *n* | key, UTF-8 |
-| 10 + *n* | rest | value, UTF-8 (bit 0 clear), or the TPM payload (bit 0 set) |
+| 10 + *n* | rest | value, UTF-8 (bit 0 clear), or the TPM payload (bit 0 set); inside the Windows Hello payload when bit 1 is set |
 
 TPM payload (`WindowsOptions.useTPM`):
 
@@ -147,6 +181,27 @@ Platform Crypto Provider, per user (no `NCRYPT_MACHINE_KEY_FLAG`), named
 name without extension (the same names as the default base directory, also
 when `storageDirectory` is set). It is created by the first TPM write. Reads
 follow the flag, whatever `useTPM` is set to.
+
+Windows Hello payload (flag bit 1, `requireAuthentication`, 2.2.0). It
+wraps what would otherwise be stored after the key: the UTF-8 value, or
+the TPM payload when bit 0 is also set.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 8 | Hello key id: the first 8 bytes of SHA-256 of the Hello key's public key |
+| 8 | 12 | GCM nonce |
+| 20 | 16 | GCM tag |
+| 36 | rest | AES-256-GCM ciphertext; AAD = the key as UTF-8 |
+
+The AES key is SHA-256 of `crossvault-hello-v1` followed by the signature
+that the store's Windows Hello key (`KeyCredentialManager`, name
+`crossvault:<app id>:<prefix>`, like the TPM key) makes of the UTF-8
+challenge `crossvault-hello-v1:<prefix>`. The signature (RSA PKCS#1 v1.5)
+is the same each time, needs the Windows Hello prompt, and is never stored.
+The Hello key is created by the first protected write. A Hello reset
+deletes it: the values read as `keyInvalidated`, and the next protected
+write creates a new key (new id). `deleteAll` leaves the Hello key; it holds
+no data.
 
 Rules:
 

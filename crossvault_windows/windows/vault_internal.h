@@ -42,6 +42,8 @@ std::wstring Utf8ToWide(const std::string& utf8,
 std::string WideToUtf8(const std::wstring& wide,
                        const char* code_on_error = error_code::kDataCorrupted);
 std::string Sha256Hex(const std::string& data);
+// The 32 raw bytes.
+std::string Sha256(const std::string& data);
 void RandomBytes(void* buffer, size_t size);
 void Wipe(std::string& secret);
 
@@ -61,11 +63,15 @@ class ScopedWipe {
 
 inline constexpr unsigned char kEnvelopeVersion = 0x01;
 inline constexpr unsigned char kFlagTpmWrapped = 0x01;
+inline constexpr unsigned char kFlagHelloWrapped = 0x02;
 
 struct Envelope {
   bool tpm_wrapped = false;
+  // Sealed with the store's Windows Hello key (requireAuthentication).
+  bool hello_wrapped = false;
   std::string key;
-  // The UTF-8 value, or the TPM payload when tpm_wrapped.
+  // The UTF-8 value, or the TPM payload when tpm_wrapped, sealed again as
+  // the Hello payload when hello_wrapped.
   std::string payload;
 };
 
@@ -212,6 +218,21 @@ std::string AesGcmEncrypt(const std::string& key, const std::string& nonce,
 std::string AesGcmDecrypt(const std::string& key, const std::string& nonce,
                           const std::string& aad, const std::string& cipher,
                           const std::string& tag);
+
+// ---- Windows Hello -------------------------------------------------------
+
+inline constexpr size_t kHelloKeyIdBytes = 8;
+
+// Hello payload: key id (8) | nonce (12) | tag (16) | AES-256-GCM of
+// `inner` under secret.aes_key. AAD = the item key as UTF-8.
+std::string HelloWrap(const HelloSecret& secret, const std::string& key,
+                      const std::string& inner);
+// Throws keyInvalidated when another Hello key sealed it, dataCorrupted
+// when it does not decrypt.
+std::string HelloUnwrap(const HelloSecret& secret, const std::string& key,
+                        const std::string& payload);
+// The key id in a Hello payload; throws dataCorrupted when truncated.
+std::string HelloKeyIdOf(const std::string& payload);
 
 }  // namespace internal
 }  // namespace crossvault_windows

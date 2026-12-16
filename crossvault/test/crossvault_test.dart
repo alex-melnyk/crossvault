@@ -248,6 +248,135 @@ void main() {
     });
   });
 
+  group('authentication', () {
+    test('global requireAuthentication reaches setValue on each platform',
+        () async {
+      await Crossvault.init(
+        config: const CrossvaultConfig(
+          requireAuthentication: CrossvaultAuthentication.biometricOnly,
+          authenticationPrompt: AuthenticationPrompt(title: 'App'),
+        ),
+      );
+      for (final platform in [
+        TargetPlatform.iOS,
+        TargetPlatform.macOS,
+        TargetPlatform.android,
+        TargetPlatform.windows,
+      ]) {
+        debugDefaultTargetPlatformOverride = platform;
+        await vault.setValue('k', 'v');
+        final options = fake.calls.last.options!;
+        expect(
+          options.requireAuthentication,
+          CrossvaultAuthentication.biometricOnly,
+          reason: '$platform',
+        );
+        expect(options.authenticationPrompt!.title, 'App');
+      }
+    });
+
+    test('per-call prompt merges over the global one', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await Crossvault.init(
+        config: const CrossvaultConfig(
+          requireAuthentication: CrossvaultAuthentication.biometricOnly,
+          authenticationPrompt: AuthenticationPrompt(title: 'App'),
+        ),
+      );
+      await vault.setValue('k', 'v');
+      expect(
+        await vault.getValue(
+          'k',
+          config: const CrossvaultConfig(
+            authenticationPrompt: AuthenticationPrompt(reason: 'Pay 10 EUR'),
+          ),
+        ),
+        'v',
+      );
+      expect(fake.prompts.single.title, 'App');
+      expect(fake.prompts.single.reason, 'Pay 10 EUR');
+    });
+
+    test('platform options win over the shared fields', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      await vault.setValue(
+        'k',
+        'v',
+        config: const CrossvaultConfig(
+          requireAuthentication: CrossvaultAuthentication.biometricOnly,
+          windows: WindowsOptions(
+            requireAuthentication:
+                CrossvaultAuthentication.biometricOrDeviceCredential,
+          ),
+        ),
+      );
+      expect(
+        fake.calls.last.options!.requireAuthentication,
+        CrossvaultAuthentication.biometricOrDeviceCredential,
+      );
+    });
+
+    test('authenticationAvailability goes through the queue', () async {
+      fake.availability = AuthenticationAvailability.deviceCredential;
+      expect(
+        await vault.authenticationAvailability(),
+        AuthenticationAvailability.deviceCredential,
+      );
+      expect(fake.calls.last.method, 'authenticationAvailability');
+    });
+
+    test('authentication errors pass through', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      const protect = CrossvaultConfig(
+        requireAuthentication: CrossvaultAuthentication.biometricOnly,
+      );
+      fake.availability = AuthenticationAvailability.none;
+      await expectLater(
+        vault.setValue('k', 'v', config: protect),
+        throwsA(
+          isA<CrossvaultException>().having(
+            (e) => e.code,
+            'code',
+            CrossvaultErrorCode.keystoreUnavailable,
+          ),
+        ),
+      );
+      fake.availability = AuthenticationAvailability.biometric;
+      await vault.setValue('k', 'v', config: protect);
+      fake.authenticate = (_) => false;
+      await expectLater(
+        vault.readAll(config: protect),
+        throwsA(
+          isA<CrossvaultException>().having(
+            (e) => e.code,
+            'code',
+            CrossvaultErrorCode.authFailed,
+          ),
+        ),
+      );
+      for (final code in [
+        CrossvaultErrorCode.keyInvalidated,
+        CrossvaultErrorCode.unsupported,
+      ]) {
+        fake.failNext(CrossvaultException(code));
+        await expectLater(
+          vault.getValue('k'),
+          throwsA(
+            isA<CrossvaultException>().having((e) => e.code, 'code', code),
+          ),
+        );
+      }
+    });
+
+    test('a platform without authentication support answers none', () async {
+      CrossvaultPlatform.instance = _OldPlatform();
+      expect(
+        await vault.authenticationAvailability(),
+        AuthenticationAvailability.none,
+      );
+    });
+  });
+
   group('serialization', () {
     test('calls run one at a time, in call order', () async {
       fake.delay = const Duration(milliseconds: 1);

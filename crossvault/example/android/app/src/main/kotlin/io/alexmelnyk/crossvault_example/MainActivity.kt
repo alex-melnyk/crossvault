@@ -3,14 +3,16 @@ package io.alexmelnyk.crossvault_example
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.security.KeyStore
 import android.util.Base64
 
-class MainActivity : FlutterActivity() {
+// A FlutterFragmentActivity: crossvault shows its BiometricPrompt (values
+// saved with requireAuthentication) on a FragmentActivity.
+class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, TEST_CHANNEL)

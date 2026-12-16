@@ -1,0 +1,89 @@
+<div align="center">
+  <img src="crossvault/logo.svg" alt="Crossvault Logo" width="160"/>
+
+  # Crossvault
+
+  **Secure storage for Flutter on iOS, macOS, Android and Windows**
+
+  [![pub package](https://img.shields.io/pub/v/crossvault.svg)](https://pub.dev/packages/crossvault)
+  [![CI](https://github.com/alex-melnyk/crossvault/actions/workflows/ci.yml/badge.svg)](https://github.com/alex-melnyk/crossvault/actions/workflows/ci.yml)
+  [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+</div>
+
+---
+
+Crossvault stores small secrets (tokens, keys, database passphrases) in each
+platform's own key store. Values stay on the device by default, and a value
+is never lost without the app being told.
+
+| Platform | Storage |
+|---|---|
+| iOS | Keychain, `afterFirstUnlockThisDeviceOnly`, no iCloud sync |
+| macOS | Data-protection Keychain, same defaults as iOS |
+| Android | AES-256-GCM with the key in Android Keystore (StrongBox when available) |
+| Windows | DPAPI-encrypted files, per user; optional TPM-bound key |
+
+```yaml
+dependencies:
+  crossvault: ^2.0.0
+```
+
+```dart
+final vault = Crossvault();
+await vault.setValue('api_token', token);
+final value = await vault.getValue('api_token'); // null if missing
+```
+
+**Full documentation:** [crossvault/README.md](crossvault/README.md).
+Coming from 1.x? Read [MIGRATION.md](crossvault/MIGRATION.md).
+
+## Packages
+
+This repository is a federated plugin. Apps depend only on `crossvault`; the
+platform packages are pulled in automatically.
+
+| Package | pub.dev | What it is |
+|---|---|---|
+| [crossvault](crossvault) | [![pub](https://img.shields.io/pub/v/crossvault.svg)](https://pub.dev/packages/crossvault) | App-facing API |
+| [crossvault_platform_interface](crossvault_platform_interface) | [![pub](https://img.shields.io/pub/v/crossvault_platform_interface.svg)](https://pub.dev/packages/crossvault_platform_interface) | Shared interface, options, errors, in-memory fake for tests |
+| [crossvault_android](crossvault_android) | [![pub](https://img.shields.io/pub/v/crossvault_android.svg)](https://pub.dev/packages/crossvault_android) | Android implementation |
+| [crossvault_ios](crossvault_ios) | [![pub](https://img.shields.io/pub/v/crossvault_ios.svg)](https://pub.dev/packages/crossvault_ios) | iOS implementation |
+| [crossvault_macos](crossvault_macos) | [![pub](https://img.shields.io/pub/v/crossvault_macos.svg)](https://pub.dev/packages/crossvault_macos) | macOS implementation |
+| [crossvault_windows](crossvault_windows) | [![pub](https://img.shields.io/pub/v/crossvault_windows.svg)](https://pub.dev/packages/crossvault_windows) | Windows implementation |
+
+## Guides
+
+- [Storage layout](crossvault/STORAGE_LAYOUT.md): where each platform keeps
+  the values, so native code in the host app can read them.
+- Platform setup: [iOS and macOS](crossvault/IOS_MACOS_SETUP_QUICK.md),
+  [Android](crossvault/ANDROID_SETUP_QUICK.md),
+  [Windows](crossvault/WINDOWS_SETUP_QUICK.md).
+- [Changelog](crossvault/CHANGELOG.md).
+
+## Development
+
+```bash
+bash tool/link_local_packages.sh   # use the packages from this checkout
+cd crossvault && flutter test
+cd example && flutter test integration_test -d <device>
+```
+
+CI ([ci.yml](.github/workflows/ci.yml)) runs analysis and unit tests for
+every package, and integration tests on an Android emulator, an iOS
+simulator, macOS and Windows.
+
+## Releasing
+
+Packages are published from GitHub Actions
+([publish.yml](.github/workflows/publish.yml)) when a tag
+`<package>-v<version>` is pushed, for example
+`crossvault_platform_interface-v2.0.0`. The tag version must match the
+package's `pubspec.yaml`. Publish in dependency order, waiting for each run:
+
+1. `crossvault_platform_interface`
+2. `crossvault_android`, `crossvault_ios`, `crossvault_macos`, `crossvault_windows`
+3. `crossvault`
+
+## License
+
+MIT, see [LICENSE](LICENSE).

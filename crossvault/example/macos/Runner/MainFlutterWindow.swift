@@ -60,17 +60,18 @@ enum KeychainProbe {
       kSecAttrService as String: args["service"] as? String ?? "",
       kSecAttrAccount as String: args["account"] as? String ?? "",
     ]
-    if !fileKeychain {
-      #if os(macOS)
-        query[kSecUseDataProtectionKeychain as String] = true
-      #endif
-    }
     switch call.method {
     case "attributes":
-      if !fileKeychain {
+      if fileKeychain {
+        // Only the file keychain: an explicit false, and no item that a
+        // data-protection lookup also returns.
+        query[kSecUseDataProtectionKeychain as String] = false
+      } else {
+        query[kSecUseDataProtectionKeychain as String] = true
         query[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
       }
       query[kSecReturnAttributes as String] = true
+      query[kSecReturnPersistentRef as String] = true
       query[kSecMatchLimit as String] = kSecMatchLimitAll
       var items: AnyObject?
       let status = SecItemCopyMatching(query as CFDictionary, &items)
@@ -79,7 +80,15 @@ enum KeychainProbe {
       } else if status != errSecSuccess {
         result(FlutterError(code: "\(status)", message: "SecItemCopyMatching", details: nil))
       } else {
-        let list = (items as? [[String: Any]] ?? []).map { item -> [String: Any] in
+        var found = items as? [[String: Any]] ?? []
+        if fileKeychain {
+          let dataProtection = dataProtectionRefs(query)
+          found = found.filter { item in
+            guard let ref = item[kSecValuePersistentRef as String] as? Data else { return true }
+            return !dataProtection.contains(ref)
+          }
+        }
+        let list = found.map { item -> [String: Any] in
           [
             "accessible": item[kSecAttrAccessible as String] as? String ?? "",
             "synchronizable": (item[kSecAttrSynchronizable as String] as? NSNumber)?.boolValue
@@ -89,14 +98,34 @@ enum KeychainProbe {
         result(list)
       }
     case "add":
-      query[kSecValueData as String] = Data((args["value"] as? String ?? "").utf8)
+      // File keychain: the way crossvault 1.x and flutter_secure_storage
+      // wrote on macOS, without kSecUseDataProtectionKeychain.
       if !fileKeychain {
-        query[kSecAttrAccessible as String] = (args["accessible"] as? String ?? "ak") as CFString
+        query[kSecUseDataProtectionKeychain as String] = true
         query[kSecAttrSynchronizable as String] = args["synchronizable"] as? Bool ?? false
       }
+      query[kSecAttrAccessible as String] = (args["accessible"] as? String ?? "ak") as CFString
+      query[kSecValueData as String] = Data((args["value"] as? String ?? "").utf8)
       result(Int(SecItemAdd(query as CFDictionary, nil)))
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  /// Persistent references of the data-protection items with the service
+  /// and account of `query`; empty when the build cannot use that keychain.
+  private static func dataProtectionRefs(_ query: [String: Any]) -> Set<Data> {
+    var q: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: query[kSecAttrService as String] ?? "",
+      kSecAttrAccount as String: query[kSecAttrAccount as String] ?? "",
+      kSecUseDataProtectionKeychain as String: true,
+      kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+    ]
+    q[kSecReturnPersistentRef as String] = true
+    q[kSecMatchLimit as String] = kSecMatchLimitAll
+    var refs: AnyObject?
+    guard SecItemCopyMatching(q as CFDictionary, &refs) == errSecSuccess else { return [] }
+    return Set(refs as? [Data] ?? [])
   }
 }

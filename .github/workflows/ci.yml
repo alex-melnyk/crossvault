@@ -212,6 +212,11 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: bash tool/link_local_packages.sh
+      - name: Swift keychain tests
+        # CrossvaultKeychain.swift against the real login keychain, without
+        # Flutter: file-keychain queries and deletes; the migration part
+        # needs a signed build and is skipped here.
+        run: bash crossvault_macos/test/swift/run_tests.sh
       - name: Integration tests
         working-directory: crossvault/example
         # The runner has no signing identity, so the data-protection

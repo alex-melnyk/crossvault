@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 final macosSource = File('macos/Classes/CrossvaultKeychain.swift');
 final iosSource =
     File('../crossvault_ios/ios/Classes/CrossvaultKeychain.swift');
+final fssSource = File('macos/Classes/FssKeychain.swift');
 
 void main() {
   test('CrossvaultKeychain.swift is the same in crossvault_ios', () {
@@ -56,6 +57,41 @@ void main() {
       'detailNativeType': CrossvaultChannel.detailNativeType,
       'detailUnreadableKeys': CrossvaultChannel.detailUnreadableKeys,
       'defaultService': MacOSOptions.defaultService,
+    });
+  });
+
+  test('FssKeychain.swift is the same in crossvault_ios', () {
+    final ios = File('../crossvault_ios/ios/Classes/FssKeychain.swift');
+    if (!ios.existsSync()) {
+      markTestSkipped('crossvault_ios is not next to this package.');
+      return;
+    }
+    expect(
+      ios.readAsStringSync().replaceAll('\r\n', '\n'),
+      fssSource.readAsStringSync().replaceAll('\r\n', '\n'),
+    );
+  });
+
+  test('FssKeychain.swift strings match FlutterSecureStorageChannel', () {
+    final source = fssSource.readAsStringSync();
+    final strings = {
+      for (final m
+          in RegExp(r'static let (\w+) = "([^"]*)"\r?$', multiLine: true)
+              .allMatches(source))
+        m.group(1)!: m.group(2)!,
+    };
+    expect(strings, {
+      'readAll': FlutterSecureStorageChannel.readAll,
+      'delete': FlutterSecureStorageChannel.delete,
+      'argAccountName': FlutterSecureStorageChannel.argAccountName,
+      'argGroupId': FlutterSecureStorageChannel.argGroupId,
+      'argKeys': FlutterSecureStorageChannel.argKeys,
+      'resultValues': FlutterSecureStorageChannel.resultValues,
+      'resultFailures': FlutterSecureStorageChannel.resultFailures,
+      'failureCode': FlutterSecureStorageChannel.failureCode,
+      'failureMessage': FlutterSecureStorageChannel.failureMessage,
+      'defaultAccountName': FlutterSecureStorageSource.defaultAccountName,
+      'wrappedKeyPrefix': 'fss.wrapped.',
     });
   });
 

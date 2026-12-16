@@ -209,6 +209,9 @@ How a store behaves:
   keychain (`useDataProtectionKeychain: false`), or the 1.x backends on
   Android and Windows: such options are rejected with `invalidArgument` on
   every call, like other invalid combinations.
+- `importFromFlutterSecureStorage` writes plain values, even when
+  `Crossvault.init` sets `requireAuthentication`, unless its own `config`
+  sets it. See [Import from flutter_secure_storage](#import-from-flutter_secure_storage).
 
 | Platform | Mechanism | Prompt text used |
 |---|---|---|
@@ -303,6 +306,26 @@ if (!report.isComplete) {
 * It throws only when the source cannot be read at all, for example a
   locked keyring. Values are written to the store of `config` (or the
   configured default).
+* Imported values are plain: `requireAuthentication` from `Crossvault.init`
+  is not applied, so an import on start-up shows no prompt and also works
+  on Linux and the web. To protect them, pass it in the call:
+
+  ```dart
+  await vault.importFromFlutterSecureStorage(
+    config: const CrossvaultConfig(
+      requireAuthentication: CrossvaultAuthentication.biometricOrDeviceCredential,
+    ),
+  );
+  ```
+
+  Protected values are then checked with one `readAll` (one prompt per
+  protection level) instead of one read per key. Android and Windows also
+  prompt on each protected write, so protect large imports later, or keep
+  them plain. A cancelled check reports the written keys as failed and
+  keeps the source.
+* Skipping an existing key never prompts (`existsKey` does not). With
+  `overwrite: true`, a protected crossvault value is replaced by the plain
+  flutter_secure_storage value unless the call sets `requireAuthentication`.
 * If the app used non-default flutter_secure_storage options, describe
   them with `FlutterSecureStorageSource`: for example `accountName` and
   `groupId` (iOS, macOS), `storageNamespace` or `sharedPreferencesName` and

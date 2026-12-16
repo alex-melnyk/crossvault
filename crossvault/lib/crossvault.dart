@@ -214,6 +214,21 @@ class Crossvault {
     return _run((p) => p.deleteAll(prefix: prefix, options: options));
   }
 
+  /// Overrides any `requireAuthentication` of the global configuration.
+  static const _plainValues = CrossvaultConfig(
+    requireAuthentication: CrossvaultAuthentication.none,
+    ios: IOSOptions(requireAuthentication: CrossvaultAuthentication.none),
+    macos: MacOSOptions(requireAuthentication: CrossvaultAuthentication.none),
+    android: AndroidOptions(
+      requireAuthentication: CrossvaultAuthentication.none,
+    ),
+    windows: WindowsOptions(
+      requireAuthentication: CrossvaultAuthentication.none,
+    ),
+    web: WebOptions(requireAuthentication: CrossvaultAuthentication.none),
+    linux: LinuxOptions(requireAuthentication: CrossvaultAuthentication.none),
+  );
+
   /// Which user authentication the device offers right now, so the app can
   /// pick a [CrossvaultConfig.requireAuthentication] before writing. Never
   /// prompts.
@@ -251,9 +266,19 @@ class Crossvault {
   /// options. Values go to the store selected by [config] and the global
   /// configuration, like [setValue].
   ///
+  /// Imported values are plain (no `requireAuthentication`) even when the
+  /// global configuration sets one, so an import on start-up never shows a
+  /// prompt and works on Linux and the web. To protect them, set
+  /// [CrossvaultConfig.requireAuthentication] (or a platform's
+  /// `requireAuthentication`) in [config]; the values are then checked with
+  /// a single [readAll], which prompts once per protection level in the
+  /// store, instead of one read per key.
+  ///
   /// Safe to call on every start: a key crossvault already has is skipped,
-  /// unless [overwrite] is set. Each imported value is read back and
-  /// compared. With [deleteSource], the imported and skipped values are
+  /// unless [overwrite] is set; an overwritten value takes the protection of
+  /// this call, so `overwrite: true` without `requireAuthentication` in
+  /// [config] makes a protected value plain. Each imported value is read
+  /// back and compared. With [deleteSource], the imported and skipped values are
   /// deleted from flutter_secure_storage, only after every value was
   /// imported or skipped; when any key failed, the source is left
   /// untouched.
@@ -275,7 +300,13 @@ class Crossvault {
     bool deleteSource = false,
     CrossvaultConfig? config,
   }) {
-    final options = _resolveOptions(config);
+    final callOptions =
+        config?.optionsFor(defaultTargetPlatform, isWeb: kIsWeb);
+    final protect = callOptions?.requireAuthentication.isRequired ?? false;
+    var options = _resolveOptions(config);
+    if (!protect && (options?.requireAuthentication.isRequired ?? false)) {
+      options = _resolveOptions(_plainValues.merge(config));
+    }
     return _run(
       (p) => importFlutterSecureStorage(
         p,

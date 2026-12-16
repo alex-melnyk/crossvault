@@ -254,4 +254,106 @@ void main() {
     expect(report.toString(), contains('imported: 1'));
     expect(report.toString(), contains('skipped: 1'));
   });
+  group('protected values', () {
+    const androidStore = AndroidOptions();
+
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      fake.availability = AuthenticationAvailability.biometric;
+    });
+
+    Map<String, CrossvaultAuthentication>? protectionOf(
+      CrossvaultOptions? options,
+    ) =>
+        fake.protection[FakeCrossvaultPlatform.storeIdOf(options)];
+
+    test(
+        'a global requireAuthentication is not applied: plain values, '
+        'no prompt', () async {
+      await Crossvault.init(
+        config: const CrossvaultConfig(
+          requireAuthentication: CrossvaultAuthentication.biometricOnly,
+          android: AndroidOptions(
+            requireAuthentication: CrossvaultAuthentication.biometricOnly,
+          ),
+        ),
+      );
+      fake.flutterSecureStorage[source] = {'a': '1', 'b': '2'};
+      final report = await vault.importFromFlutterSecureStorage();
+      expect(report.imported, ['a', 'b']);
+      expect(fake.prompts, isEmpty);
+      expect(fake.stores[FakeCrossvaultPlatform.storeIdOf(androidStore)], {
+        'a': '1',
+        'b': '2',
+      });
+      expect(protectionOf(androidStore) ?? const {}, isEmpty);
+      // Values written by the app keep the global protection.
+      await vault.setValue('c', '3');
+      expect(protectionOf(androidStore), {
+        'c': CrossvaultAuthentication.biometricOnly,
+      });
+    });
+
+    test(
+        'requireAuthentication in the call protects the values and '
+        'checks them with one prompt', () async {
+      fake.flutterSecureStorage[source] = {'a': '1', 'b': '2', 'c': '3'};
+      final report = await vault.importFromFlutterSecureStorage(
+        deleteSource: true,
+        config: const CrossvaultConfig(
+          requireAuthentication: CrossvaultAuthentication.biometricOnly,
+        ),
+      );
+      expect(report.imported, ['a', 'b', 'c']);
+      expect(report.sourceDeleted, isTrue);
+      expect(fake.prompts, hasLength(1));
+      expect(fake.calls.where((c) => c.method == 'getValue'), isEmpty);
+      expect(fake.calls.where((c) => c.method == 'readAll'), hasLength(1));
+      expect(protectionOf(androidStore), {
+        'a': CrossvaultAuthentication.biometricOnly,
+        'b': CrossvaultAuthentication.biometricOnly,
+        'c': CrossvaultAuthentication.biometricOnly,
+      });
+    });
+
+    test('a cancelled check fails the written keys and keeps the source',
+        () async {
+      fake.authenticate = (_) => false;
+      fake.flutterSecureStorage[source] = {'a': '1', 'b': '2'};
+      final report = await vault.importFromFlutterSecureStorage(
+        deleteSource: true,
+        config: const CrossvaultConfig(
+          requireAuthentication: CrossvaultAuthentication.biometricOnly,
+        ),
+      );
+      expect(report.imported, isEmpty);
+      expect(report.failed.keys, ['a', 'b']);
+      expect(
+        report.failed.values.map((e) => e.code),
+        everyElement(CrossvaultErrorCode.authFailed),
+      );
+      expect(report.sourceDeleted, isFalse);
+      expect(fake.flutterSecureStorage[source], hasLength(2));
+    });
+
+    test('existing protected values are skipped without a prompt', () async {
+      await vault.setValue(
+        'a',
+        'mine',
+        config: const CrossvaultConfig(
+          requireAuthentication: CrossvaultAuthentication.biometricOnly,
+        ),
+      );
+      fake.flutterSecureStorage[source] = {'a': '1', 'b': '2'};
+      final report = await vault.importFromFlutterSecureStorage(
+        config: const CrossvaultConfig(android: androidStore),
+      );
+      expect(report.skipped, ['a']);
+      expect(report.imported, ['b']);
+      expect(fake.prompts, isEmpty);
+      expect(protectionOf(androidStore), {
+        'a': CrossvaultAuthentication.biometricOnly,
+      });
+    });
+  });
 }

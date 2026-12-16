@@ -31,6 +31,11 @@
   used non-default flutter_secure_storage options.
 * FLUTTER_SECURE_STORAGE_FORMATS.md documents every format read, with the
   flutter_secure_storage versions that wrote it.
+* The import writes plain values, even when `Crossvault.init` sets
+  `requireAuthentication`, so it never prompts on start-up; set
+  `requireAuthentication` in its own `config` to protect them. Protected
+  imports are checked with one `readAll` (one prompt per level) instead of
+  one read per key.
 * Requires crossvault_platform_interface 2.2.0 and the 2.2.0 platform
   packages.
 

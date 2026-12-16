@@ -47,6 +47,12 @@ class CrossvaultImportReport {
       'sourceDeleted: $sourceDeleted)';
 }
 
+const _differs = CrossvaultException(
+  CrossvaultErrorCode.dataCorrupted,
+  message: 'The value read back from crossvault differs from the '
+      'flutter_secure_storage value.',
+);
+
 /// The import itself, on [platform]. The caller runs it in the operation
 /// queue and maps foreign exceptions.
 Future<CrossvaultImportReport> importFlutterSecureStorage(
@@ -61,6 +67,11 @@ Future<CrossvaultImportReport> importFlutterSecureStorage(
   final skipped = <String>[];
   final failed = <String, CrossvaultException>{...data.failures};
 
+  // Protected values are checked with one readAll after every write, so
+  // the user sees one prompt per protection level instead of one per key.
+  final protect = options?.requireAuthentication.isRequired ?? false;
+  final written = <String>[];
+
   final keys = data.values.keys.toList()..sort();
   for (final key in keys) {
     final value = data.values[key]!;
@@ -71,17 +82,34 @@ Future<CrossvaultImportReport> importFlutterSecureStorage(
         continue;
       }
       await platform.setValue(key, value, options: options);
-      final back = await platform.getValue(key, options: options);
-      if (back != value) {
-        throw const CrossvaultException(
-          CrossvaultErrorCode.dataCorrupted,
-          message: 'The value read back from crossvault differs from the '
-              'flutter_secure_storage value.',
-        );
+      if (protect) {
+        written.add(key);
+        continue;
       }
+      final back = await platform.getValue(key, options: options);
+      if (back != value) throw _differs;
       imported.add(key);
     } on CrossvaultException catch (e) {
       failed[key] = e;
+    }
+  }
+
+  if (written.isNotEmpty) {
+    try {
+      final back = await platform.readAll(options: options);
+      for (final key in written) {
+        if (back[key] == data.values[key]) {
+          imported.add(key);
+        } else {
+          failed[key] = _differs;
+        }
+      }
+    } on CrossvaultException catch (e) {
+      // Written but not checked (for example the prompt was cancelled):
+      // reported as failed, so the source is not deleted.
+      for (final key in written) {
+        failed[key] = e;
+      }
     }
   }
 

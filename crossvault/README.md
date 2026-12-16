@@ -280,6 +280,37 @@ Details are in each platform package's README:
 [Web](../crossvault_web/README.md).
 [Linux](../crossvault_linux/README.md).
 
+## crossvault vs flutter_secure_storage
+
+Both plugins keep small secrets in the platform's key store on the same six
+platforms. This table compares crossvault 2.2.0 with
+[flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage)
+11.2.0 (checked against its
+[source at that tag](https://github.com/juliansteenbakker/flutter_secure_storage/tree/flutter_secure_storage-v11.2.0)).
+It is updated with each crossvault release.
+
+| | crossvault 2.2.0 | flutter_secure_storage 11.2.0 |
+|---|---|---|
+| Platforms | Android, iOS, macOS, Windows, Linux, web | The same six |
+| Error model | Only `CrossvaultException`, with a `CrossvaultErrorCode` that means the same on every platform, plus the native status | `PlatformException` with each platform's own codes and messages; on Windows, `WindowsException` or `FormatException` from Dart |
+| `null` only when the key is missing | Yes. A value that exists but cannot be read throws; nothing is deleted unless you opt in (`resetOnError` on Android) | No. On Android, `resetOnError` (default `true`) deletes a value it cannot decrypt and the read returns `null`. On Windows, a file that cannot be decrypted is deleted and the call throws |
+| `readAll` / `deleteAll` by key prefix | Yes (`prefix:`) | No, the whole store |
+| Default iOS accessibility | `afterFirstUnlockThisDeviceOnly`: readable in the background after the first unlock; never leaves the device | `unlocked` (`kSecAttrAccessibleWhenUnlocked`): not readable while the phone is locked; can move to a new phone through an encrypted backup |
+| Android backup | The app must exclude the store (README shows the rules). A restored store throws `keyInvalidated`; nothing is wiped | The app must disable or exclude backup (README). A restored store cannot be decrypted; with the default `resetOnError` it is deleted |
+| Biometrics | iOS and macOS (Keychain access control), Android (BiometricPrompt), Windows Hello (biometrics or PIN, not biometrics only). Linux and web throw `unsupported` | iOS and macOS (`accessControlFlags`), Android (`AndroidOptions.biometric`, Android 9+). None on Windows, Linux and web |
+| Windows storage and value size | One DPAPI-encrypted file per key under `%LOCALAPPDATA%`, written atomically; no size limit; optional TPM | All values in one DPAPI-encrypted JSON file (`flutter_secure_storage.dat`) in the app support folder, rewritten on every write; no per-value limit |
+| Documented storage layout | [STORAGE_LAYOUT.md](STORAGE_LAYOUT.md), for every platform | No layout document; crossvault's notes on it are in [FLUTTER_SECURE_STORAGE_FORMATS.md](FLUTTER_SECURE_STORAGE_FORMATS.md) |
+| Import of existing data | `importFromFlutterSecureStorage` reads flutter_secure_storage 9.x to 11.x data natively | Not applicable |
+
+Where flutter_secure_storage is ahead: it has a far larger user base and
+many years of use in production apps, so more edge cases have been found
+and fixed there. It also has change listeners (`registerListener`), more
+Keychain access-control combinations (for example `devicePasscode`, `and`,
+`or`), and more Android options, such as a prompt for every biometric
+operation. crossvault is newer and has far fewer users.
+
+Switching: [MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md](MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md).
+
 ## Import from flutter_secure_storage
 
 `importFromFlutterSecureStorage` copies an app's
@@ -337,6 +368,9 @@ values behind a biometric prompt (`enforceBiometrics`, reported as
 `authFailed`), and Linux values in a Flatpak or Snap file backend. Every
 format, with the flutter_secure_storage versions that wrote it, is in
 [FLUTTER_SECURE_STORAGE_FORMATS.md](FLUTTER_SECURE_STORAGE_FORMATS.md).
+
+The whole switch, with the API mapping and a checklist, is in
+[MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md](MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md).
 
 ## Testing your app
 

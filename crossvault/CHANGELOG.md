@@ -36,6 +36,10 @@
   `requireAuthentication` in its own `config` to protect them. Protected
   imports are checked with one `readAll` (one prompt per level) instead of
   one read per key.
+* MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md: API and option mapping, the
+  import call, defaults that change behaviour, error handling and a
+  checklist for a one-release switch. The README compares crossvault with
+  flutter_secure_storage 11.2.0 (#22).
 * Requires crossvault_platform_interface 2.2.0 and the 2.2.0 platform
   packages.
 

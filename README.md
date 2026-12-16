@@ -43,6 +43,23 @@ final value = await vault.getValue('api_token'); // null if missing
 **Full documentation:** [crossvault/README.md](crossvault/README.md).
 Coming from 1.x? Read [MIGRATION.md](crossvault/MIGRATION.md).
 
+## crossvault vs flutter_secure_storage
+
+Short version, against flutter_secure_storage 11.2.0. The full table, with
+sources, is in [crossvault/README.md](crossvault/README.md#crossvault-vs-flutter_secure_storage).
+
+| | crossvault 2.2.0 | flutter_secure_storage 11.2.0 |
+|---|---|---|
+| Errors | One `CrossvaultException` with the same codes on every platform | `PlatformException` with each platform's own codes |
+| `null` only when missing | Yes; unreadable values throw and are kept | No; with the Android default `resetOnError`, unreadable values are deleted and read as `null` |
+| `readAll` / `deleteAll` by prefix | Yes | No |
+| Default iOS accessibility | `afterFirstUnlockThisDeviceOnly` | `unlocked` (when unlocked, can move to a new phone) |
+| Biometrics | iOS, macOS, Android, Windows Hello | iOS, macOS, Android |
+| Moving data in | `importFromFlutterSecureStorage()` | Not applicable |
+
+flutter_secure_storage has a far larger user base and a longer production
+record. Switching: [MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md](crossvault/MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md).
+
 ## Packages
 
 This repository is a federated plugin. Apps depend only on `crossvault`; the
@@ -67,6 +84,7 @@ platform packages are pulled in automatically.
   [Android](crossvault/ANDROID_SETUP_QUICK.md),
   [Windows](crossvault/WINDOWS_SETUP_QUICK.md),
   [Linux](crossvault_linux/README.md#setup).
+- [Migrating from flutter_secure_storage](crossvault/MIGRATING_FROM_FLUTTER_SECURE_STORAGE.md).
 - [Changelog](crossvault/CHANGELOG.md).
 
 ## Development

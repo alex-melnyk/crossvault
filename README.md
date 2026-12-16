@@ -92,26 +92,31 @@ platform packages are pulled in automatically.
 ```bash
 bash tool/link_local_packages.sh   # use the packages from this checkout
 cd crossvault && flutter test
-cd example && flutter test integration_test -d <device>
 ```
 
-CI ([ci.yml](.github/workflows/ci.yml)) runs analysis and unit tests for
-every package, and integration tests on an Android emulator, an iOS
-simulator, macOS, Windows, Linux (GNOME Keyring in a throwaway D-Bus
-session) and Chrome. On the iOS simulator,
-[tool/ci_biometrics.sh](tool/ci_biometrics.sh) enrolls Face ID and answers
-the prompts of the `requireAuthentication` tests. Android biometrics are
-covered by the Kotlin unit tests; Android, Mac Touch ID and Windows Hello
-prompts are tested by hand.
+CI ([ci.yml](.github/workflows/ci.yml)) runs analysis, formatting and unit
+tests for every package. On a pull request only the packages you changed
+run; a change in `crossvault_platform_interface`, `tool/` or
+`.github/workflows/` runs all of them. A manual run (Actions, "Run
+workflow") of another branch picks packages the same way; tick `full` to run
+everything.
 
-On a pull request only the jobs for the packages you changed run. A change
-in `crossvault_platform_interface`, `tool/` or `.github/workflows/` runs
-everything. A change in `crossvault` (including `example/`) runs its package
-job and every integration job. A change in `crossvault_<platform>` runs that
-package job and that platform's integration job. A manual run (Actions, "Run
-workflow") of another branch picks its jobs the same way, from what the
-branch changed since it left `main`; tick `full` to run everything. Pushes
-to `main` and `develop`, and manual runs of them, always run everything.
+Integration tests run locally, on the platform you changed, before you open
+a pull request. From `crossvault/example`:
+
+| Platform | Command |
+|---|---|
+| Android | `flutter test integration_test -d <emulator or phone>`, then `cd android && ./gradlew :crossvault_android:testDebugUnitTest` |
+| iOS | `flutter test integration_test/plugin_integration_test.dart -d <simulator or iPhone>` |
+| macOS | `flutter test integration_test/plugin_integration_test.dart -d macos` (signed: data-protection keychain; add `--dart-define=CROSSVAULT_IT_FILE_KEYCHAIN=true` for the file keychain), then `bash ../../crossvault_macos/test/swift/run_tests.sh` |
+| Windows | `flutter test integration_test/plugin_integration_test.dart -d windows`, then `build\windows\x64\plugins\crossvault_windows\Debug\crossvault_windows_test.exe` |
+| Linux | `flutter test integration_test/plugin_integration_test.dart -d linux` (needs a running Secret Service, such as GNOME Keyring) |
+| Web | `flutter drive --driver=test_driver/integration_test.dart --target=integration_test/plugin_integration_test.dart -d chrome` |
+
+On the iOS simulator, `--dart-define=CROSSVAULT_IT_BIOMETRICS=true` with
+[tool/ci_biometrics.sh](tool/ci_biometrics.sh) running enrolls Face ID and
+answers the `requireAuthentication` prompts. Touch ID, Android biometrics and
+Windows Hello prompts are tested by hand on a device.
 
 ## License
 

@@ -7,6 +7,7 @@
 import 'dart:io';
 
 import 'package:crossvault/crossvault.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -193,5 +194,5 @@ void main() {
       );
       expect(await vault.readAll(config: store), isEmpty);
     });
-  }, skip: !Platform.isAndroid);
+  }, skip: kIsWeb || !Platform.isAndroid);
 }

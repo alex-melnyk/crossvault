@@ -28,6 +28,7 @@ jobs:
           - crossvault_ios
           - crossvault_macos
           - crossvault_windows
+          - crossvault_web
           - crossvault
     steps:
       - uses: actions/checkout@v4
@@ -48,8 +49,15 @@ jobs:
         working-directory: ${{ matrix.package }}
         run: flutter analyze
       - name: Unit tests
+        if: matrix.package != 'crossvault_web'
         working-directory: ${{ matrix.package }}
         run: flutter test
+      - name: Unit tests (Chrome, dart2js and dart2wasm)
+        if: matrix.package == 'crossvault_web'
+        working-directory: ${{ matrix.package }}
+        run: |
+          flutter test --platform chrome
+          flutter test --platform chrome --wasm
 
   example:
     name: example (analyze)
@@ -65,7 +73,7 @@ jobs:
       - working-directory: crossvault/example
         run: flutter pub get
       - working-directory: crossvault/example
-        run: dart format --output=none --set-exit-if-changed lib integration_test test
+        run: dart format --output=none --set-exit-if-changed lib integration_test test test_driver
       - working-directory: crossvault/example
         run: flutter analyze
 
@@ -174,6 +182,34 @@ jobs:
       - name: Native unit tests
         working-directory: crossvault/example
         run: build\windows\x64\plugins\crossvault_windows\Debug\crossvault_windows_test.exe
+
+  integration-web:
+    name: integration (web)
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: bash tool/link_local_packages.sh
+      - name: Start ChromeDriver
+        # The runner image ships a ChromeDriver that matches its Chrome.
+        run: |
+          "$CHROMEWEBDRIVER/chromedriver" --port=4444 &
+          sleep 2
+      - name: Integration tests (dart2js and dart2wasm)
+        working-directory: crossvault/example
+        run: |
+          flutter pub get
+          for compiler in "" "--wasm"; do
+            flutter drive $compiler -d web-server --browser-name=chrome --headless \
+              --driver=test_driver/integration_test.dart \
+              --target=integration_test/plugin_integration_test.dart
+          done
 
   integration-android:
     name: integration (Android emulator)

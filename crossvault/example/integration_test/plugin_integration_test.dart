@@ -32,6 +32,7 @@ CrossvaultConfig storeConfig(String name) => CrossvaultConfig(
       macos: macOptions('crossvault.it.$name'),
       android: AndroidOptions(sharedPreferencesName: 'crossvault_it_$name'),
       windows: WindowsOptions(prefix: 'crossvault_it_$name'),
+      web: WebOptions(prefix: 'crossvault_it_$name'),
     );
 
 Matcher throwsCode(CrossvaultErrorCode code) => throwsA(
@@ -73,7 +74,7 @@ void main() {
   });
 
   testWidgets('default store works without options', (tester) async {
-    if (Platform.isMacOS && fileKeychain) return;
+    if (!kIsWeb && Platform.isMacOS && fileKeychain) return;
     await vault.setValue('crossvault.it.default', 'v');
     expect(await vault.getValue('crossvault.it.default'), 'v');
     await vault.deleteValue('crossvault.it.default');
@@ -164,7 +165,7 @@ void main() {
   });
 
   testWidgets('iOS/macOS: service selects the keychain items', (tester) async {
-    if (!Platform.isIOS && !Platform.isMacOS) return;
+    if (!darwin.isDarwin) return;
     final legacy = CrossvaultConfig(
       ios: const IOSOptions(service: 'flutter_secure_storage_service'),
       macos: macOptions('flutter_secure_storage_service'),
@@ -177,7 +178,7 @@ void main() {
 
   testWidgets('iOS/macOS: sync with ThisDeviceOnly is rejected',
       (tester) async {
-    if (!Platform.isIOS && !Platform.isMacOS) return;
+    if (!darwin.isDarwin) return;
     await expectLater(
       vault.setValue(
         'k',

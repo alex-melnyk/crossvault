@@ -19,11 +19,11 @@ const bool fileKeychain = bool.fromEnvironment('CROSSVAULT_IT_FILE_KEYCHAIN');
 
 const probe = MethodChannel('crossvault_example/keychain_probe');
 
-bool get isDarwin => Platform.isIOS || Platform.isMacOS;
+bool get isDarwin => !kIsWeb && (Platform.isIOS || Platform.isMacOS);
 
 /// Whether the store under test is the data-protection keychain (iOS, or
 /// macOS with a signed build).
-bool get dataProtection => Platform.isIOS || !fileKeychain;
+bool get dataProtection => isDarwin && (Platform.isIOS || !fileKeychain);
 
 /// Raw `kSecAttrAccessible` values.
 const accessibleRaw = {
@@ -194,7 +194,7 @@ void darwinKeychainTests() {
   testWidgets('macOS: items move from the file keychain on read',
       (tester) async {
     // Needs the data-protection keychain, so a signed build; CI skips it.
-    if (!Platform.isMacOS || fileKeychain) return;
+    if (kIsWeb || !Platform.isMacOS || fileKeychain) return;
     await addRaw('legacy', 'from 1.x', file: true);
     await addRaw('legacy2', 'also 1.x', file: true);
 

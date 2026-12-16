@@ -22,6 +22,7 @@ is never lost without the app being told.
 | macOS | Data-protection Keychain, same defaults as iOS |
 | Android | AES-256-GCM with the key in Android Keystore (StrongBox when available) |
 | Windows | DPAPI-encrypted files, per user; optional TPM-bound key |
+| Web | AES-256-GCM (Web Crypto) with a non-extractable key in IndexedDB; no protection against XSS |
 
 ```yaml
 dependencies:
@@ -50,6 +51,7 @@ platform packages are pulled in automatically.
 | [crossvault_ios](crossvault_ios) | [![pub](https://img.shields.io/pub/v/crossvault_ios.svg)](https://pub.dev/packages/crossvault_ios) | iOS implementation |
 | [crossvault_macos](crossvault_macos) | [![pub](https://img.shields.io/pub/v/crossvault_macos.svg)](https://pub.dev/packages/crossvault_macos) | macOS implementation |
 | [crossvault_windows](crossvault_windows) | [![pub](https://img.shields.io/pub/v/crossvault_windows.svg)](https://pub.dev/packages/crossvault_windows) | Windows implementation |
+| [crossvault_web](crossvault_web) | [![pub](https://img.shields.io/pub/v/crossvault_web.svg)](https://pub.dev/packages/crossvault_web) | Web implementation |
 
 ## Guides
 
@@ -70,7 +72,7 @@ cd example && flutter test integration_test -d <device>
 
 CI ([ci.yml](.github/workflows/ci.yml)) runs analysis and unit tests for
 every package, and integration tests on an Android emulator, an iOS
-simulator, macOS and Windows.
+simulator, macOS, Windows and Chrome.
 
 ## Releasing
 
@@ -81,7 +83,8 @@ Packages are published from GitHub Actions
 package's `pubspec.yaml`. Publish in dependency order, waiting for each run:
 
 1. `crossvault_platform_interface`
-2. `crossvault_android`, `crossvault_ios`, `crossvault_macos`, `crossvault_windows`
+2. `crossvault_android`, `crossvault_ios`, `crossvault_macos`, `crossvault_windows`,
+   `crossvault_web`
 3. `crossvault`
 
 ## License

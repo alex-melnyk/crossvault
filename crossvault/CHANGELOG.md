@@ -1,3 +1,10 @@
+## 2.1.0
+
+* Web support through the new endorsed package `crossvault_web`:
+  AES-256-GCM with Web Crypto and a non-extractable key in IndexedDB
+  (#18). Configure it with `CrossvaultConfig.web` / `WebOptions`. See the
+  README for its limits.
+
 ## 2.0.0
 
 Breaking release: defaults now keep secrets on the device and never lose

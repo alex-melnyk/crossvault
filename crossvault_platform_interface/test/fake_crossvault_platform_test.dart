@@ -40,6 +40,17 @@ void main() {
     expect(await fake.getValue('k', options: b), 'in b');
   });
 
+  test('web stores are separated by prefix', () async {
+    await fake.setValue('k', 'web', options: const WebOptions(prefix: 'a'));
+    expect(
+      await fake.getValue('k', options: const WebOptions(prefix: 'a')),
+      'web',
+    );
+    expect(await fake.getValue('k', options: const WebOptions()), isNull);
+    expect(await fake.getValue('k', options: const WindowsOptions(prefix: 'a')),
+        isNull);
+  });
+
   test('failNext throws once', () async {
     fake.failNext(const CrossvaultException(CrossvaultErrorCode.deviceLocked));
     await expectLater(fake.getValue('a'), throwsA(isA<CrossvaultException>()));

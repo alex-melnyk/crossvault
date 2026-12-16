@@ -2,6 +2,7 @@ import 'package:crossvault_platform_interface/src/options/android_options.dart';
 import 'package:crossvault_platform_interface/src/options/crossvault_options.dart';
 import 'package:crossvault_platform_interface/src/options/ios_options.dart';
 import 'package:crossvault_platform_interface/src/options/macos_options.dart';
+import 'package:crossvault_platform_interface/src/options/web_options.dart';
 import 'package:crossvault_platform_interface/src/options/windows_options.dart';
 import 'package:flutter/foundation.dart';
 
@@ -15,6 +16,7 @@ import 'package:flutter/foundation.dart';
 ///     macos: MacOSOptions(accessGroup: 'ABCDE12345.com.example.shared'),
 ///     android: AndroidOptions(sharedPreferencesName: 'my_secure_storage'),
 ///     windows: WindowsOptions(prefix: 'my_app'),
+///     web: WebOptions(prefix: 'my_app'),
 ///   ),
 /// );
 /// ```
@@ -25,6 +27,7 @@ class CrossvaultConfig {
     this.macos,
     this.android,
     this.windows,
+    this.web,
   });
 
   /// Options for iOS.
@@ -39,8 +42,15 @@ class CrossvaultConfig {
   /// Options for Windows.
   final WindowsOptions? windows;
 
+  /// Options for the web, whatever the browser's operating system.
+  final WebOptions? web;
+
   /// The options for [platform], or `null` if none are set.
-  CrossvaultOptions? optionsFor(TargetPlatform platform) {
+  ///
+  /// When [isWeb] is `true` (pass `kIsWeb`), returns [web]: on the web,
+  /// [platform] is the browser's operating system, not the storage in use.
+  CrossvaultOptions? optionsFor(TargetPlatform platform, {bool isWeb = false}) {
+    if (isWeb) return web;
     switch (platform) {
       case TargetPlatform.iOS:
         return ios;
@@ -67,6 +77,7 @@ class CrossvaultConfig {
       macos: _merge(macos, other.macos),
       android: _merge(android, other.android),
       windows: _merge(windows, other.windows),
+      web: _merge(web, other.web),
     );
   }
 
@@ -79,6 +90,6 @@ class CrossvaultConfig {
   @override
   String toString() {
     return 'CrossvaultConfig(ios: $ios, macos: $macos, android: $android, '
-        'windows: $windows)';
+        'windows: $windows, web: $web)';
   }
 }

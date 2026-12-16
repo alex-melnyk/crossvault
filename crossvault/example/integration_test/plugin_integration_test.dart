@@ -194,7 +194,7 @@ void main() {
   });
 
   testWidgets('Linux: prefix and collection select the store', (tester) async {
-    if (!Platform.isLinux) return;
+    if (kIsWeb || !Platform.isLinux) return;
     const session = CrossvaultConfig(
       linux: LinuxOptions(prefix: 'crossvault_it_main', collection: 'session'),
     );
@@ -223,7 +223,7 @@ void main() {
   });
 
   testWidgets('Linux: items use the documented layout', (tester) async {
-    if (!Platform.isLinux) return;
+    if (kIsWeb || !Platform.isLinux) return;
     await vault.setValue('layout', 'v', config: main);
     await vault.setValue('crossvault.it.layout', 'd');
     try {

@@ -85,19 +85,6 @@ job and every integration job. A change in `crossvault_<platform>` runs that
 package job and that platform's integration job. Pushes to `main` and
 `develop` and manual runs always run everything.
 
-## Releasing
-
-Packages are published from GitHub Actions
-([publish.yml](.github/workflows/publish.yml)) when a tag
-`<package>-v<version>` is pushed, for example
-`crossvault_platform_interface-v2.0.0`. The tag version must match the
-package's `pubspec.yaml`. Publish in dependency order, waiting for each run:
-
-1. `crossvault_platform_interface`
-2. `crossvault_android`, `crossvault_ios`, `crossvault_macos`, `crossvault_windows`,
-   `crossvault_linux`, `crossvault_web`
-3. `crossvault`
-
 ## License
 
 MIT, see [LICENSE](LICENSE).
